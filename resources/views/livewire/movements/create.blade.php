@@ -380,6 +380,11 @@ new #[Layout('components.layouts.app')] class extends Component {
         </div>
 
         <div class="flex flex-wrap gap-2">
+            @can('movements.view')
+                <flux:button variant="filled" size="sm" icon="clipboard-document-list" :href="route('movements.index')" wire:navigate>
+                    Riwayat Transaksi
+                </flux:button>
+            @endcan
             <flux:button variant="filled" size="sm" icon="arrow-left" :href="route('dashboard')" wire:navigate>
                 Kembali ke Dashboard
             </flux:button>
@@ -403,6 +408,13 @@ new #[Layout('components.layouts.app')] class extends Component {
                 <div><span class="text-emerald-700 dark:text-emerald-300">Barang:</span> {{ $lastReceipt['item_label'] }} ({{ $lastReceipt['quantity'] }} {{ $lastReceipt['unit'] }})</div>
                 <div><span class="text-emerald-700 dark:text-emerald-300">Saldo Stok Terbaru:</span> <strong class="font-mono">{{ $lastReceipt['new_stock'] }} {{ $lastReceipt['unit'] }}</strong></div>
             </div>
+            @can('movements.view')
+                <div class="mt-2.5">
+                    <a href="{{ route('movements.index') }}" wire:navigate class="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 underline hover:text-emerald-950 dark:text-emerald-200 dark:hover:text-white">
+                        Lihat di Riwayat Transaksi &rarr;
+                    </a>
+                </div>
+            @endcan
         </div>
     @endif
 

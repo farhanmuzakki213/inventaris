@@ -76,6 +76,11 @@ new class extends Component {
                     Catat Transaksi
                 </flux:button>
             @endcan
+            @can('movements.view')
+                <flux:button variant="filled" size="sm" icon="clipboard-document-list" :href="route('movements.index')" wire:navigate>
+                    Riwayat Transaksi
+                </flux:button>
+            @endcan
             @can('locations.view')
                 <flux:button variant="filled" size="sm" :href="route('locations.index')" wire:navigate>
                     Master Lokasi

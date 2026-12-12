@@ -19,6 +19,10 @@
                         <flux:navlist.item icon="arrows-right-left" :href="route('movements.create')" :current="request()->routeIs('movements.create')" wire:navigate>Catat Transaksi</flux:navlist.item>
                     @endcan
 
+                    @can('movements.view')
+                        <flux:navlist.item icon="clipboard-document-list" :href="route('movements.index')" :current="request()->routeIs('movements.index')" wire:navigate>Riwayat Transaksi</flux:navlist.item>
+                    @endcan
+
                     @can('locations.view')
                         <flux:navlist.item icon="map-pin" :href="route('locations.index')" :current="request()->routeIs('locations.*')" wire:navigate>Master Lokasi</flux:navlist.item>
                     @endcan

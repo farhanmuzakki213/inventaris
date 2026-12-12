@@ -28,6 +28,9 @@ class StockMovement extends Model
         'captured_longitude',
         'location_accuracy_m',
         'captured_at',
+        'verified_by',
+        'verified_at',
+        'verification_notes',
     ];
 
     /**
@@ -42,6 +45,7 @@ class StockMovement extends Model
             'captured_longitude' => 'decimal:8',
             'location_accuracy_m' => 'float',
             'captured_at' => 'datetime',
+            'verified_at' => 'datetime',
         ];
     }
 
@@ -91,5 +95,51 @@ class StockMovement extends Model
     public function videoEvidences(): HasMany
     {
         return $this->evidences()->where('media_type', EvidenceMediaType::Video->value);
+    }
+
+    /**
+     * User (PIC / Super Admin) who verified the movement evidence.
+     */
+    public function verifiedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'verified_by');
+    }
+
+    /**
+     * Determine whether this movement has been verified.
+     */
+    public function isVerified(): bool
+    {
+        return $this->verified_at !== null;
+    }
+
+    /**
+     * Calculate approximate Haversine distance in meters from the master location coordinates.
+     */
+    public function distanceFromLocationMeters(): ?float
+    {
+        if (
+            $this->location === null
+            || $this->location->latitude === null
+            || $this->location->longitude === null
+        ) {
+            return null;
+        }
+
+        $earthRadiusMeters = 6371000;
+        $latFrom = deg2rad((float) $this->location->latitude);
+        $lonFrom = deg2rad((float) $this->location->longitude);
+        $latTo = deg2rad((float) $this->captured_latitude);
+        $lonTo = deg2rad((float) $this->captured_longitude);
+
+        $latDelta = $latTo - $latFrom;
+        $lonDelta = $lonTo - $lonFrom;
+
+        $angle = 2 * asin(sqrt(
+            (sin($latDelta / 2) ** 2)
+            + cos($latFrom) * cos($latTo) * (sin($lonDelta / 2) ** 2)
+        ));
+
+        return round($angle * $earthRadiusMeters, 1);
     }
 }
