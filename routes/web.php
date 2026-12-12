@@ -11,6 +11,20 @@ Route::view('dashboard', 'dashboard')
     ->middleware(['auth', 'verified'])
     ->name('dashboard');
 
+Route::middleware(['auth', 'verified'])->group(function () {
+    Volt::route('locations', 'locations.index')
+        ->middleware('permission:locations.view')
+        ->name('locations.index');
+
+    Volt::route('items', 'items.index')
+        ->middleware('permission:items.view')
+        ->name('items.index');
+
+    Volt::route('users', 'users.index')
+        ->middleware('permission:users.manage')
+        ->name('users.index');
+});
+
 Route::middleware(['auth'])->group(function () {
     Route::redirect('settings', 'settings/profile');
 

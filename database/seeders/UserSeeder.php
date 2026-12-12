@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\Location;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
@@ -19,24 +20,28 @@ class UserSeeder extends Seeder
                 'email' => 'superadmin@inventaris.test',
                 'is_active' => true,
                 'role' => 'super-admin',
+                'location_codes' => [],
             ],
             [
                 'name' => 'Admin Lokasi',
                 'email' => 'pic@inventaris.test',
                 'is_active' => true,
                 'role' => 'location-admin',
+                'location_codes' => ['GDG-JKT', 'CBG-BDG'],
             ],
             [
                 'name' => 'Operator Lapangan',
                 'email' => 'operator@inventaris.test',
                 'is_active' => true,
                 'role' => 'operator',
+                'location_codes' => ['GDG-JKT'],
             ],
             [
                 'name' => 'Akun Nonaktif',
                 'email' => 'inactive@inventaris.test',
                 'is_active' => false,
                 'role' => 'operator',
+                'location_codes' => ['GDG-JKT'],
             ],
         ];
 
@@ -52,6 +57,16 @@ class UserSeeder extends Seeder
             );
 
             $user->syncRoles([$userData['role']]);
+
+            if ($userData['location_codes'] !== []) {
+                $locationIds = Location::query()
+                    ->whereIn('code', $userData['location_codes'])
+                    ->pluck('id');
+
+                if ($locationIds->isNotEmpty()) {
+                    $user->locations()->sync($locationIds);
+                }
+            }
         }
     }
 }

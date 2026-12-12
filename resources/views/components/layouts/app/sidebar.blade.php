@@ -12,8 +12,20 @@
             </a>
 
             <flux:navlist variant="outline">
-                <flux:navlist.group heading="Platform" class="grid">
+                <flux:navlist.group heading="Menu Utama" class="grid">
                     <flux:navlist.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>Dashboard</flux:navlist.item>
+
+                    @can('locations.view')
+                        <flux:navlist.item icon="map-pin" :href="route('locations.index')" :current="request()->routeIs('locations.*')" wire:navigate>Master Lokasi</flux:navlist.item>
+                    @endcan
+
+                    @can('items.view')
+                        <flux:navlist.item icon="archive-box" :href="route('items.index')" :current="request()->routeIs('items.*')" wire:navigate>Master Barang</flux:navlist.item>
+                    @endcan
+
+                    @can('users.manage')
+                        <flux:navlist.item icon="users" :href="route('users.index')" :current="request()->routeIs('users.*')" wire:navigate>Pengguna & Lokasi</flux:navlist.item>
+                    @endcan
                 </flux:navlist.group>
             </flux:navlist>
 
