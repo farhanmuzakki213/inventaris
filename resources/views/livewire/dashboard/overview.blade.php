@@ -71,6 +71,11 @@ new class extends Component {
         </div>
 
         <div class="flex flex-wrap gap-2">
+            @can('movements.create')
+                <flux:button variant="primary" size="sm" icon="plus" :href="route('movements.create')" wire:navigate>
+                    Catat Transaksi
+                </flux:button>
+            @endcan
             @can('locations.view')
                 <flux:button variant="filled" size="sm" :href="route('locations.index')" wire:navigate>
                     Master Lokasi
@@ -82,7 +87,7 @@ new class extends Component {
                 </flux:button>
             @endcan
             @can('users.manage')
-                <flux:button variant="primary" size="sm" :href="route('users.index')" wire:navigate>
+                <flux:button variant="filled" size="sm" :href="route('users.index')" wire:navigate>
                     Kelola Pengguna
                 </flux:button>
             @endcan
@@ -161,7 +166,7 @@ new class extends Component {
                     @empty
                         <tr>
                             <td colspan="6" class="px-4 py-8 text-center text-zinc-500 dark:text-zinc-400">
-                                Belum ada saldo stok pada lokasi terpilih. Pencatatan barang masuk/keluar akan tersedia pada Sesi 3.
+                                Belum ada saldo stok pada lokasi terpilih. Silakan catat transaksi barang masuk untuk mulai mengisi stok.
                             </td>
                         </tr>
                     @endforelse

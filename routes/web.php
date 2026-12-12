@@ -23,6 +23,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Volt::route('users', 'users.index')
         ->middleware('permission:users.manage')
         ->name('users.index');
+
+    Volt::route('movements/create', 'movements.create')
+        ->middleware('permission:movements.create')
+        ->name('movements.create');
 });
 
 Route::middleware(['auth'])->group(function () {

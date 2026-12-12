@@ -15,6 +15,10 @@
                 <flux:navlist.group heading="Menu Utama" class="grid">
                     <flux:navlist.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>Dashboard</flux:navlist.item>
 
+                    @can('movements.create')
+                        <flux:navlist.item icon="arrows-right-left" :href="route('movements.create')" :current="request()->routeIs('movements.create')" wire:navigate>Catat Transaksi</flux:navlist.item>
+                    @endcan
+
                     @can('locations.view')
                         <flux:navlist.item icon="map-pin" :href="route('locations.index')" :current="request()->routeIs('locations.*')" wire:navigate>Master Lokasi</flux:navlist.item>
                     @endcan
