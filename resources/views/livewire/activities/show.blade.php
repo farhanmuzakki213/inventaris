@@ -2,8 +2,10 @@
 
 use App\Enums\ActivityStatus;
 use App\Enums\AssignmentRole;
+use App\Enums\AttendanceSubjectType;
 use App\Models\Activity;
 use App\Models\ActivityItemDocumentation;
+use App\Models\Attendance;
 use App\Models\EventLocationItem;
 use App\Services\ActivityDocumentationService;
 use Illuminate\Support\Facades\Auth;
@@ -264,6 +266,9 @@ new #[Layout('components.layouts.app')] class extends Component {
 
         $relations = [
             'eventLocation.event',
+            'eventLocation.supervisors',
+            'eventLocation.coordinators',
+            'eventLocation.fieldMembers' => fn ($query) => $query->where('is_active', true)->orderBy('name'),
             'createdBy',
             'reviewedBy',
         ];
@@ -285,6 +290,63 @@ new #[Layout('components.layouts.app')] class extends Component {
             ->get()
             ->keyBy('event_location_item_id');
 
+        $attendanceDate = $activity->activity_date?->toDateString();
+        $attendances = Attendance::query()
+            ->with(['user', 'fieldMember'])
+            ->where('event_location_id', $activity->event_location_id)
+            ->when($attendanceDate !== null, fn ($q) => $q->whereDate('attendance_date', $attendanceDate))
+            ->orderByDesc('captured_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $showingLatestAttendances = false;
+        if ($attendances->isEmpty()) {
+            $attendances = Attendance::query()
+                ->with(['user', 'fieldMember'])
+                ->where('event_location_id', $activity->event_location_id)
+                ->orderByDesc('attendance_date')
+                ->orderByDesc('id')
+                ->limit(20)
+                ->get();
+            $showingLatestAttendances = $attendances->isNotEmpty();
+        }
+
+        $userAttendances = $attendances
+            ->where('subject_type', AttendanceSubjectType::User)
+            ->keyBy('user_id');
+        $memberAttendances = $attendances
+            ->where('subject_type', AttendanceSubjectType::FieldMember)
+            ->keyBy('field_member_id');
+
+        $teamMembers = collect();
+        foreach ($activity->eventLocation?->supervisors ?? collect() as $supervisor) {
+            $teamMembers->push([
+                'role' => 'Pengawas',
+                'role_color' => 'purple',
+                'name' => $supervisor->name,
+                'position' => null,
+                'attendance' => $userAttendances->get($supervisor->id),
+            ]);
+        }
+        foreach ($activity->eventLocation?->coordinators ?? collect() as $coordinator) {
+            $teamMembers->push([
+                'role' => 'Koordinator',
+                'role_color' => 'blue',
+                'name' => $coordinator->name,
+                'position' => null,
+                'attendance' => $userAttendances->get($coordinator->id),
+            ]);
+        }
+        foreach ($activity->eventLocation?->fieldMembers ?? collect() as $member) {
+            $teamMembers->push([
+                'role' => 'Anggota',
+                'role_color' => 'zinc',
+                'name' => $member->name,
+                'position' => $member->position_label,
+                'attendance' => $memberAttendances->get($member->id),
+            ]);
+        }
+
         $activeExistingDoc = $this->activeItemId ? $docsByItemId->get($this->activeItemId) : null;
         $hasDownloadableFiles = $activity->berita_acara_pdf_path !== null
             || $docsByItemId->contains(fn (ActivityItemDocumentation $doc) => $doc->media->isNotEmpty());
@@ -298,6 +360,8 @@ new #[Layout('components.layouts.app')] class extends Component {
             'canViewAuditLog' => $canViewAuditLog,
             'activeExistingDoc' => $activeExistingDoc,
             'hasDownloadableFiles' => $hasDownloadableFiles,
+            'teamMembers' => $teamMembers,
+            'showingLatestAttendances' => $showingLatestAttendances,
         ];
     }
 
@@ -326,7 +390,6 @@ new #[Layout('components.layouts.app')] class extends Component {
                 <flux:button size="sm" variant="ghost" icon="arrow-left" :href="route('activities.index', ['location' => $activityModel->event_location_id])" wire:navigate>
                     Kembali
                 </flux:button>
-                <flux:badge size="sm" color="zinc">{{ $activityModel->eventLocation?->location_code }}</flux:badge>
                 <flux:badge size="sm" :color="$activityModel->status->badgeColor()">
                     {{ $activityModel->status->label() }}
                 </flux:badge>
@@ -393,6 +456,139 @@ new #[Layout('components.layouts.app')] class extends Component {
             <p class="mt-1">{{ $activityModel->review_notes }}</p>
         </div>
     @endif
+
+    <!-- Informasi Lokasi, Petugas & Kehadiran Tim Lapangan -->
+    <div class="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <flux:heading size="lg">Informasi Lokasi, Petugas &amp; Kehadiran Tim</flux:heading>
+                <p class="text-xs text-zinc-500 dark:text-zinc-400">
+                    @if ($showingLatestAttendances)
+                        Menampilkan catatan kehadiran terbaru di lokasi (belum ada entri pada tanggal {{ $activityModel->activity_date?->format('d M Y') ?? '-' }}).
+                    @else
+                        Ringkasan lokasi, petugas aktif, dan status kehadiran pada tanggal {{ $activityModel->activity_date?->format('d M Y') ?? '-' }}.
+                    @endif
+                </p>
+            </div>
+            @can('attendances.view')
+                <flux:button size="xs" variant="ghost" icon="camera" :href="route('attendances.index')" wire:navigate>
+                    Semua Absensi
+                </flux:button>
+            @endcan
+        </div>
+
+        <div class="grid gap-3 rounded-lg bg-zinc-50 p-3.5 text-xs dark:bg-zinc-800/50 sm:grid-cols-2">
+            <div>
+                <div class="text-zinc-500 dark:text-zinc-400">Lokasi</div>
+                <div class="mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
+                    {{ $activityModel->eventLocation?->location_code }} &mdash; {{ $activityModel->eventLocation?->location_name }}
+                </div>
+            </div>
+            <div>
+                <div class="text-zinc-500 dark:text-zinc-400">Alamat</div>
+                <div class="mt-0.5 font-medium text-zinc-800 dark:text-zinc-200">
+                    {{ $activityModel->eventLocation?->address ?: '-' }}
+                </div>
+            </div>
+            <div>
+                <div class="text-zinc-500 dark:text-zinc-400">Pengawas</div>
+                <div class="mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
+                    {{ $activityModel->eventLocation?->supervisors->pluck('name')->join(', ') ?: '-' }}
+                </div>
+            </div>
+            <div>
+                <div class="text-zinc-500 dark:text-zinc-400">Koordinator</div>
+                <div class="mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
+                    {{ $activityModel->eventLocation?->coordinators->pluck('name')->join(', ') ?: '-' }}
+                </div>
+            </div>
+        </div>
+
+        <div>
+            <div class="mb-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                Kehadiran Tim Lapangan &amp; Anggota Aktif ({{ $teamMembers->count() }})
+            </div>
+
+            @if ($teamMembers->isEmpty())
+                <div class="rounded-lg border border-dashed border-zinc-300 p-3 text-center text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
+                    Belum ada petugas atau anggota aktif terdaftar di titik lokasi ini.
+                </div>
+            @else
+                <div class="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-700">
+                    <table class="min-w-full divide-y divide-zinc-200 text-xs dark:divide-zinc-700">
+                        <thead class="bg-zinc-50 text-left font-semibold uppercase tracking-wide text-zinc-500 dark:bg-zinc-800/70 dark:text-zinc-400">
+                            <tr>
+                                <th class="px-3 py-2">Nama</th>
+                                <th class="px-3 py-2">Peran / Tugas</th>
+                                <th class="px-3 py-2">Status Kehadiran</th>
+                                <th class="px-3 py-2">Bukti Absensi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-zinc-100 bg-white dark:divide-zinc-800 dark:bg-zinc-900">
+                            @foreach ($teamMembers as $member)
+                                @php
+                                    $att = $member['attendance'];
+                                    $photoUrl = $att ? asset('storage/'.ltrim($att->photo_path, '/')) : null;
+                                @endphp
+                                <tr>
+                                    <td class="px-3 py-2.5 font-medium text-zinc-900 dark:text-zinc-100">
+                                        {{ $member['name'] }}
+                                    </td>
+                                    <td class="px-3 py-2.5">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <flux:badge size="sm" :color="$member['role_color']">{{ $member['role'] }}</flux:badge>
+                                            @if ($member['position'])
+                                                <span class="text-zinc-600 dark:text-zinc-300">{{ $member['position'] }}</span>
+                                            @endif
+                                        </div>
+                                    </td>
+                                    <td class="px-3 py-2.5">
+                                        @if ($att)
+                                            <div class="flex flex-wrap items-center gap-1.5">
+                                                <flux:badge size="sm" :color="$att->status->badgeColor()">{{ $att->status->label() }}</flux:badge>
+                                                <span class="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                                    {{ $att->attendance_date?->format('d M Y') }} &bull; {{ $att->captured_at?->timezone('Asia/Jakarta')->format('H:i') }} WIB
+                                                </span>
+                                            </div>
+                                        @else
+                                            <flux:badge size="sm" color="zinc">Belum Absen</flux:badge>
+                                        @endif
+                                    </td>
+                                    <td class="px-3 py-2.5">
+                                        @if ($att)
+                                            <div class="flex flex-wrap items-center gap-2.5">
+                                                <a href="{{ $photoUrl }}" target="_blank" rel="noopener noreferrer" class="shrink-0">
+                                                    <img src="{{ $photoUrl }}" alt="Absensi {{ $member['name'] }}" class="h-8 w-8 rounded object-cover" />
+                                                </a>
+                                                <a
+                                                    href="https://www.google.com/maps?q={{ $att->latitude }},{{ $att->longitude }}"
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    class="text-blue-600 underline dark:text-blue-400"
+                                                >
+                                                    GPS
+                                                </a>
+                                                @can('monitoring.download')
+                                                    <a
+                                                        href="{{ route('monitoring.download.attendance-photo', $att) }}"
+                                                        class="font-medium text-emerald-700 underline dark:text-emerald-400"
+                                                    >
+                                                        Unduh Foto
+                                                    </a>
+                                                @endcan
+                                            </div>
+                                        @else
+                                            <span class="text-zinc-400">-</span>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+        </div>
+    </div>
 
     <!-- Berita Acara PDF -->
     <div class="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">

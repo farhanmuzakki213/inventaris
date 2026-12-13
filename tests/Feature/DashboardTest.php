@@ -132,7 +132,11 @@ class DashboardTest extends TestCase
             ->assertOk()
             ->assertSee('Dashboard Inspektorat')
             ->assertSee('Prioritas Pengawasan')
-            ->assertSee('Kegiatan Perlu Perbaikan');
+            ->assertSee('Kegiatan Perlu Perbaikan')
+            ->assertSee('Pengawas Lapangan')
+            ->assertSee('Koordinator Lapangan')
+            ->assertSee('Detail Kegiatan')
+            ->assertSee(route('activities.show', $revisionActivity));
 
         // 4. PPK
         $ppk = User::where('email', 'ppk@event.test')->firstOrFail();

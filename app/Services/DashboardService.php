@@ -197,7 +197,16 @@ class DashboardService
 
         if ($roleName === 'inspektorat') {
             $attentionActivities = $locationsData
-                ->flatMap(fn (array $entry): Collection => $entry['activities'])
+                ->flatMap(function (array $entry): Collection {
+                    $supervisors = $entry['location']->supervisors->pluck('name')->join(', ') ?: '-';
+                    $coordinators = $entry['location']->coordinators->pluck('name')->join(', ') ?: '-';
+
+                    return $entry['activities']->map(fn (array $row): array => [
+                        ...$row,
+                        'supervisors' => $supervisors,
+                        'coordinators' => $coordinators,
+                    ]);
+                })
                 ->filter(function (array $row): bool {
                     $status = $row['activity']->status;
 

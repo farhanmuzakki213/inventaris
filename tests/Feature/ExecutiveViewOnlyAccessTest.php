@@ -42,6 +42,33 @@ class ExecutiveViewOnlyAccessTest extends TestCase
             'longitude' => '101.44777930',
         ]);
 
+        $activeMember = \App\Models\FieldMember::create([
+            'event_location_id' => $pku1->id,
+            'created_by_user_id' => $koordinator->id,
+            'name' => 'Budi Santoso Aktif',
+            'position_label' => 'Teknisi Jaringan',
+            'is_active' => true,
+        ]);
+
+        \App\Models\FieldMember::create([
+            'event_location_id' => $pku1->id,
+            'created_by_user_id' => $koordinator->id,
+            'name' => 'Joko Nonaktif',
+            'position_label' => 'Cadangan',
+            'is_active' => false,
+        ]);
+
+        app(\App\Services\AttendanceService::class)->record($koordinator, [
+            'event_location_id' => $pku1->id,
+            'attendance_date' => '2026-12-13',
+            'subject_type' => AttendanceSubjectType::FieldMember->value,
+            'field_member_id' => $activeMember->id,
+            'status' => AttendanceStatus::Present->value,
+            'photo' => UploadedFile::fake()->image('absen-budi.jpg'),
+            'latitude' => '0.50706770',
+            'longitude' => '101.44777930',
+        ]);
+
         $docService = app(\App\Services\ActivityDocumentationService::class);
         $activity = $docService->createActivity($koordinator, [
             'event_location_id' => $pku1->id,
@@ -96,11 +123,20 @@ class ExecutiveViewOnlyAccessTest extends TestCase
                 ->call('createActivity')
                 ->assertForbidden();
 
-            // 3. Kegiatan & Dokumentasi Detail: can view PDF/items & download buttons, cannot see edit/submit/audit controls, write actions return 403
+            // 3. Kegiatan & Dokumentasi Detail: can view PDF/items, location/team/attendance info & download buttons, cannot see edit/submit/audit controls, write actions return 403
             $this->get(route('activities.show', $activity))
                 ->assertOk()
                 ->assertSee('Kegiatan Uji View Only Eksekutif')
                 ->assertSee($firstItem->item_code)
+                ->assertSee('Informasi Lokasi, Petugas')
+                ->assertSee($pku1->address)
+                ->assertSee('Pengawas Lapangan')
+                ->assertSee('Koordinator Lapangan')
+                ->assertSee('Budi Santoso Aktif')
+                ->assertSee('Teknisi Jaringan')
+                ->assertDontSee('Joko Nonaktif')
+                ->assertSee('Hadir')
+                ->assertSee('Belum Absen')
                 ->assertSee('Unduh PDF')
                 ->assertSee('Unduh ZIP Kegiatan')
                 ->assertDontSee('Ajukan ke Pengawas')

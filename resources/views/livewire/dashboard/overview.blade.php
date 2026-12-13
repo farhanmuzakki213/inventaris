@@ -137,14 +137,18 @@ new class extends Component {
                                     @endif
                                 </div>
                                 <div class="text-[11px] text-zinc-500 dark:text-zinc-400">
-                                    Item: {{ $row['summary']['completed_items'] }}/{{ $row['summary']['total_items'] }}
+                                    <span>Pengawas: <strong class="font-medium text-zinc-700 dark:text-zinc-300">{{ $row['supervisors'] ?? '-' }}</strong></span>
+                                    &bull;
+                                    <span>Koordinator: <strong class="font-medium text-zinc-700 dark:text-zinc-300">{{ $row['coordinators'] ?? '-' }}</strong></span>
+                                    &bull;
+                                    <span>Item: {{ $row['summary']['completed_items'] }}/{{ $row['summary']['total_items'] }}</span>
                                     @if ($act->status === ActivityStatus::NeedsRevision && $act->review_notes)
                                         &bull; Catatan Revisi: {{ $act->review_notes }}
                                     @endif
                                 </div>
                             </div>
-                            <flux:button size="xs" variant="filled" :href="route('monitoring.index', ['event' => $act->eventLocation?->event_id, 'location' => $act->event_location_id])" wire:navigate>
-                                Tinjau di Monitoring
+                            <flux:button size="xs" variant="filled" icon="arrow-top-right-on-square" :href="route('activities.show', $act)" wire:navigate>
+                                Detail Kegiatan
                             </flux:button>
                         </div>
                     @endforeach
