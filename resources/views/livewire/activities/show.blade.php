@@ -77,6 +77,8 @@ new #[Layout('components.layouts.app')] class extends Component {
 
     public function saveBeritaAcaraPdf(ActivityDocumentationService $service): void
     {
+        abort_unless($this->canEditActivity(), 403);
+
         $this->validate([
             'beritaAcaraPdf' => ['required', 'file', 'mimes:pdf', 'max:10240'],
         ], [

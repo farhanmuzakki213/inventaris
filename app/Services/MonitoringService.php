@@ -1,0 +1,346 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\ActivityStatus;
+use App\Enums\AttendanceStatus;
+use App\Enums\AttendanceSubjectType;
+use App\Enums\DocumentationMediaType;
+use App\Models\Activity;
+use App\Models\Attendance;
+use App\Models\Event;
+use App\Models\EventLocation;
+use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
+use ZipArchive;
+
+class MonitoringService
+{
+    public function __construct(
+        protected ActivityDocumentationService $documentationService,
+    ) {}
+
+    /**
+     * Build aggregated monitoring data grouped by event locations.
+     *
+     * @return array{
+     *     events: Collection<int, Event>,
+     *     filterLocations: Collection<int, EventLocation>,
+     *     locationsData: Collection<int, array<string, mixed>>,
+     *     kpis: array<string, int>,
+     * }
+     *
+     * @throws AuthorizationException
+     */
+    public function buildMonitoringOverview(
+        User $actor,
+        ?int $eventId = null,
+        ?int $locationId = null,
+        string $search = '',
+    ): array {
+        if (! $actor->can('monitoring.view')) {
+            throw new AuthorizationException('Anda tidak memiliki izin untuk mengakses halaman monitoring.');
+        }
+
+        $allAccessibleLocations = $actor->accessibleEventLocations()
+            ->with('event')
+            ->orderBy('location_code')
+            ->get();
+
+        $events = Event::query()
+            ->whereIn('id', $allAccessibleLocations->pluck('event_id')->unique())
+            ->orderByDesc('start_date')
+            ->orderBy('code')
+            ->get();
+
+        $filterLocations = $eventId !== null
+            ? $allAccessibleLocations->where('event_id', $eventId)->values()
+            : $allAccessibleLocations;
+
+        $searchTerm = mb_strtolower(trim($search));
+
+        $locations = $actor->accessibleEventLocations()
+            ->with([
+                'event',
+                'coordinators',
+                'supervisors',
+                'items',
+                'fieldMembers',
+            ])
+            ->when($eventId !== null, fn (Builder $query) => $query->where('event_id', $eventId))
+            ->when($locationId !== null, fn (Builder $query) => $query->whereKey($locationId))
+            ->when($searchTerm !== '', function (Builder $query) use ($searchTerm): void {
+                $like = "%{$searchTerm}%";
+                $query->where(function (Builder $subQuery) use ($like): void {
+                    $subQuery->whereRaw('LOWER(location_code) LIKE ?', [$like])
+                        ->orWhereRaw('LOWER(location_name) LIKE ?', [$like])
+                        ->orWhereHas('event', function (Builder $eventQuery) use ($like): void {
+                            $eventQuery->whereRaw('LOWER(name) LIKE ?', [$like])
+                                ->orWhereRaw('LOWER(code) LIKE ?', [$like]);
+                        });
+                });
+            })
+            ->orderBy('event_id')
+            ->orderBy('location_code')
+            ->get();
+
+        $locationIds = $locations->pluck('id');
+
+        $attendancesByLocation = Attendance::query()
+            ->with(['user', 'fieldMember', 'recordedBy'])
+            ->whereIn('event_location_id', $locationIds)
+            ->orderByDesc('attendance_date')
+            ->orderByDesc('captured_at')
+            ->orderByDesc('id')
+            ->get()
+            ->groupBy('event_location_id');
+
+        $activitiesByLocation = Activity::query()
+            ->with([
+                'createdBy',
+                'reviewedBy',
+                'documentations.item',
+                'documentations.media',
+                'documentations.uploadedBy',
+            ])
+            ->whereIn('event_location_id', $locationIds)
+            ->orderByDesc('activity_date')
+            ->orderByDesc('id')
+            ->get()
+            ->groupBy('event_location_id');
+
+        $kpis = [
+            'total_locations' => $locations->count(),
+            'total_attendances' => 0,
+            'total_activities' => 0,
+            'approved_activities' => 0,
+            'submitted_activities' => 0,
+            'revision_activities' => 0,
+        ];
+
+        $locationsData = $locations->map(function (EventLocation $location) use (
+            $attendancesByLocation,
+            $activitiesByLocation,
+            &$kpis,
+        ): array {
+            /** @var Collection<int, Attendance> $locationAttendances */
+            $locationAttendances = $attendancesByLocation->get($location->id, collect());
+            /** @var Collection<int, Activity> $locationActivities */
+            $locationActivities = $activitiesByLocation->get($location->id, collect());
+
+            $supervisorIds = $location->supervisors->pluck('id');
+            $coordinatorIds = $location->coordinators->pluck('id');
+
+            $attendanceStats = [
+                'total' => $locationAttendances->count(),
+                'present' => $locationAttendances->where('status', AttendanceStatus::Present)->count(),
+                'permission' => $locationAttendances->where('status', AttendanceStatus::Permission)->count(),
+                'absent' => $locationAttendances->where('status', AttendanceStatus::Absent)->count(),
+                'supervisor_entries' => $locationAttendances
+                    ->where('subject_type', AttendanceSubjectType::User)
+                    ->filter(fn (Attendance $att): bool => $supervisorIds->contains($att->user_id))
+                    ->count(),
+                'coordinator_entries' => $locationAttendances
+                    ->where('subject_type', AttendanceSubjectType::User)
+                    ->filter(fn (Attendance $att): bool => $coordinatorIds->contains($att->user_id))
+                    ->count(),
+                'field_member_entries' => $locationAttendances
+                    ->where('subject_type', AttendanceSubjectType::FieldMember)
+                    ->count(),
+                'active_field_members' => $location->fieldMembers->where('is_active', true)->count(),
+            ];
+
+            $activityRows = $locationActivities->map(function (Activity $activity): array {
+                $summary = $this->documentationService->completenessSummary($activity);
+                $percentage = $summary['total_items'] > 0
+                    ? (int) round(($summary['completed_items'] / $summary['total_items']) * 100)
+                    : 0;
+
+                return [
+                    'activity' => $activity,
+                    'summary' => $summary,
+                    'percentage' => $percentage,
+                    'has_downloadable_files' => $summary['has_pdf']
+                        || $activity->documentations->contains(fn ($doc): bool => $doc->media->isNotEmpty()),
+                ];
+            });
+
+            $activityStats = [
+                'total' => $locationActivities->count(),
+                'draft' => $locationActivities->where('status', ActivityStatus::Draft)->count(),
+                'submitted' => $locationActivities->where('status', ActivityStatus::Submitted)->count(),
+                'needs_revision' => $locationActivities->where('status', ActivityStatus::NeedsRevision)->count(),
+                'approved' => $locationActivities->where('status', ActivityStatus::Approved)->count(),
+                'pdf_count' => $activityRows->filter(fn (array $row): bool => $row['summary']['has_pdf'])->count(),
+            ];
+
+            $kpis['total_attendances'] += $attendanceStats['total'];
+            $kpis['total_activities'] += $activityStats['total'];
+            $kpis['approved_activities'] += $activityStats['approved'];
+            $kpis['submitted_activities'] += $activityStats['submitted'];
+            $kpis['revision_activities'] += $activityStats['needs_revision'];
+
+            return [
+                'location' => $location,
+                'attendanceStats' => $attendanceStats,
+                'attendances' => $locationAttendances,
+                'activityStats' => $activityStats,
+                'activities' => $activityRows,
+            ];
+        });
+
+        return [
+            'events' => $events,
+            'filterLocations' => $filterLocations,
+            'locationsData' => $locationsData,
+            'kpis' => $kpis,
+        ];
+    }
+
+    /**
+     * Build a downloadable ZIP archive containing the Berita Acara PDF, all item media, and a summary text file.
+     *
+     * @return array{path: string, filename: string}
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function createActivityZipArchive(User $actor, Activity $activity): array
+    {
+        if (! $actor->can('monitoring.download')) {
+            throw new AuthorizationException('Anda tidak memiliki izin untuk mengunduh arsip kegiatan.');
+        }
+
+        if (! $actor->hasAccessToEventLocation($activity->event_location_id)) {
+            throw new AuthorizationException('Anda tidak memiliki akses pada titik lokasi kegiatan ini.');
+        }
+
+        $activity->load([
+            'eventLocation.event',
+            'eventLocation.items',
+            'createdBy',
+            'reviewedBy',
+            'documentations.item',
+            'documentations.media',
+        ]);
+
+        $disk = Storage::disk('public');
+        $hasPdf = is_string($activity->berita_acara_pdf_path)
+            && $activity->berita_acara_pdf_path !== ''
+            && $disk->exists($activity->berita_acara_pdf_path);
+
+        $mediaFiles = [];
+        foreach ($activity->documentations as $doc) {
+            $itemCode = Str::slug($doc->item?->item_code ?: 'item-'.$doc->event_location_item_id);
+            $itemName = Str::slug($doc->item?->item_name ?: 'dokumentasi');
+            $folderName = "02-dokumentasi-item/{$itemCode}-{$itemName}";
+
+            $imgIndex = 1;
+            $vidIndex = 1;
+
+            foreach ($doc->media as $media) {
+                if (! $disk->exists($media->file_path)) {
+                    continue;
+                }
+
+                $ext = pathinfo($media->file_path, PATHINFO_EXTENSION) ?: ($media->media_type === DocumentationMediaType::Video ? 'mp4' : 'jpg');
+                $prefix = $media->media_type === DocumentationMediaType::Video
+                    ? 'video-'.$vidIndex++
+                    : 'foto-'.$imgIndex++;
+
+                $mediaFiles[] = [
+                    'source' => $disk->path($media->file_path),
+                    'entry' => "{$folderName}/{$prefix}.{$ext}",
+                ];
+            }
+        }
+
+        if (! $hasPdf && $mediaFiles === []) {
+            throw ValidationException::withMessages([
+                'zip' => 'Belum ada berkas PDF atau media dokumentasi yang tersimpan untuk diunduh pada kegiatan ini.',
+            ]);
+        }
+
+        $tempDir = storage_path('app/private/temp-zips');
+        File::ensureDirectoryExists($tempDir);
+
+        $locationSlug = Str::slug($activity->eventLocation?->location_code ?: 'lokasi');
+        $downloadFilename = "kegiatan-{$locationSlug}-{$activity->id}.zip";
+        $zipPath = $tempDir.DIRECTORY_SEPARATOR.Str::uuid().'-'.$downloadFilename;
+
+        $zip = new ZipArchive;
+        if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            throw new RuntimeException('Gagal membuat arsip ZIP kegiatan.');
+        }
+
+        try {
+            $zip->addFromString('00-ringkasan-kegiatan.txt', $this->buildSummaryText($activity));
+
+            if ($hasPdf) {
+                $zip->addFile(
+                    $disk->path($activity->berita_acara_pdf_path),
+                    "01-berita-acara/berita-acara-{$locationSlug}-{$activity->id}.pdf",
+                );
+            }
+
+            foreach ($mediaFiles as $file) {
+                $zip->addFile($file['source'], $file['entry']);
+            }
+        } finally {
+            $zip->close();
+        }
+
+        return [
+            'path' => $zipPath,
+            'filename' => $downloadFilename,
+        ];
+    }
+
+    protected function buildSummaryText(Activity $activity): string
+    {
+        $lines = [
+            'RINGKASAN DOKUMENTASI KEGIATAN EVENT',
+            '====================================',
+            'Event          : '.($activity->eventLocation?->event?->name ?? '-').' ('.($activity->eventLocation?->event?->code ?? '-').')',
+            'Titik Lokasi   : '.($activity->eventLocation?->location_code ?? '-').' - '.($activity->eventLocation?->location_name ?? '-'),
+            'Judul Kegiatan : '.$activity->title,
+            'Tanggal        : '.($activity->activity_date?->format('Y-m-d') ?? '-'),
+            'Koordinator    : '.($activity->createdBy?->name ?? '-'),
+            'Status         : '.$activity->status->label(),
+            'Pemeriksa      : '.($activity->reviewedBy?->name ?? '-'),
+            'Catatan Review : '.($activity->review_notes ?? '-'),
+            '',
+            'DOKUMENTASI ITEM:',
+        ];
+
+        $docsByItemId = $activity->documentations->keyBy('event_location_item_id');
+        foreach ($activity->eventLocation?->items ?? [] as $item) {
+            $doc = $docsByItemId->get($item->id);
+            if ($doc) {
+                $imgCount = $doc->media->where('media_type', DocumentationMediaType::Image)->count();
+                $vidCount = $doc->media->where('media_type', DocumentationMediaType::Video)->count();
+                $lines[] = sprintf(
+                    '- %s (%s): Foto=%d, Video=%d, GPS=%s,%s, Kondisi=%s',
+                    $item->item_code,
+                    $item->item_name,
+                    $imgCount,
+                    $vidCount,
+                    $doc->latitude,
+                    $doc->longitude,
+                    $doc->status_label ?? '-',
+                );
+            } else {
+                $lines[] = "- {$item->item_code} ({$item->item_name}): BELUM DIDOKUMENTASIKAN";
+            }
+        }
+
+        return implode(PHP_EOL, $lines).PHP_EOL;
+    }
+}

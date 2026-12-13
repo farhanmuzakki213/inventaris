@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\MonitoringDownloadController;
 use Illuminate\Support\Facades\Route;
 use Livewire\Volt\Volt;
 
@@ -59,6 +60,29 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Volt::route('activities/{activity}', 'activities.show')
         ->middleware('permission:activities.view')
         ->name('activities.show');
+
+    Volt::route('reviews', 'reviews.index')
+        ->middleware('permission:activities.review')
+        ->name('reviews.index');
+
+    Volt::route('reviews/{activity}', 'reviews.show')
+        ->middleware('permission:activities.review')
+        ->name('reviews.show');
+
+    Volt::route('monitoring', 'monitoring.index')
+        ->middleware('permission:monitoring.view')
+        ->name('monitoring.index');
+
+    Route::middleware('permission:monitoring.download')->group(function () {
+        Route::get('monitoring/activities/{activity}/berita-acara', [MonitoringDownloadController::class, 'beritaAcara'])
+            ->name('monitoring.download.berita-acara');
+        Route::get('monitoring/activities/{activity}/zip', [MonitoringDownloadController::class, 'activityZip'])
+            ->name('monitoring.download.activity-zip');
+        Route::get('monitoring/media/{media}', [MonitoringDownloadController::class, 'media'])
+            ->name('monitoring.download.media');
+        Route::get('monitoring/attendances/{attendance}/photo', [MonitoringDownloadController::class, 'attendancePhoto'])
+            ->name('monitoring.download.attendance-photo');
+    });
 });
 
 Route::middleware(['auth'])->group(function () {

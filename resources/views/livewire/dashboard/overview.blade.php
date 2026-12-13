@@ -120,6 +120,16 @@ new class extends Component {
                     Kegiatan &amp; Dokumentasi
                 </flux:button>
             @endcan
+            @can('activities.review')
+                <flux:button variant="primary" size="sm" icon="document-check" :href="route('reviews.index')" wire:navigate>
+                    Pemeriksaan Pengawas
+                </flux:button>
+            @endcan
+            @can('monitoring.view')
+                <flux:button variant="primary" size="sm" icon="chart-bar" :href="route('monitoring.index')" wire:navigate>
+                    Monitoring &amp; Unduhan
+                </flux:button>
+            @endcan
             <flux:badge size="sm" color="zinc">Role: {{ $roleName }}</flux:badge>
             @if ($portalKey)
                 <flux:badge size="sm" color="emerald">Portal: /auth/{{ $portalKey }}</flux:badge>

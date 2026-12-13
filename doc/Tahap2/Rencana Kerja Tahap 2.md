@@ -51,6 +51,7 @@ Tahap 1 berfokus pada *stok barang* (`IN`/`OUT`), sedangkan Tahap 2 beralih ke *
 * Feature test absensi, kelengkapan dokumentasi seluruh item, validasi PDF, dan penolakan pengajuan jika belum lengkap.
 
 ### Sesi 4 (Hari 2, Jam 14–16): Pemeriksaan Pengawas (ACC/Revisi) & Monitoring Pimpinan/Inspektorat/PPK
+**Rincian:** [Sesi 4 - Pemeriksaan Pengawas & Monitoring Unduhan.md](./Sesi%204%20-%20Pemeriksaan%20Pengawas%20%26%20Monitoring%20Unduhan.md)
 * Halaman **Pemeriksaan Pengawas** (`/reviews`, `/reviews/{activity}`): tinjau Berita Acara PDF + galeri foto/video/GPS seluruh item + ringkasan absensi; aksi **ACC** (`approved`) atau **Revisi** (`needs_revision` dengan catatan wajib).
 * Alur perbaikan oleh Koordinator untuk kegiatan berstatus `needs_revision` hingga diajukan ulang (`submitted`).
 * Halaman **Monitoring & Unduhan** (`/monitoring`) untuk `pimpinan-bkn`, `inspektorat`, `ppk` (serta `administrator`), terkelompok per Event & Titik Lokasi: progres absensi, progres dokumentasi item, progres berita acara & ACC, serta unduh berkas individual dan ZIP per kegiatan.

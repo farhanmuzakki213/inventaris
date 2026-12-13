@@ -1,0 +1,151 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\AttendanceStatus;
+use App\Enums\AttendanceSubjectType;
+use App\Models\Activity;
+use App\Models\Event;
+use App\Models\ItemDocumentationMedia;
+use App\Models\User;
+use App\Services\ActivityDocumentationService;
+use App\Services\ActivityReviewService;
+use App\Services\AttendanceService;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Volt\Volt;
+use Tests\TestCase;
+use ZipArchive;
+
+class MonitoringDashboardAndDownloadTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(DatabaseSeeder::class);
+    }
+
+    public function test_monitoring_page_is_accessible_by_executives_and_admin_only(): void
+    {
+        foreach (['pimpinan@event.test', 'inspektorat@event.test', 'ppk@event.test', 'admin@event.test'] as $email) {
+            $user = User::where('email', $email)->firstOrFail();
+            $this->actingAs($user)
+                ->get(route('monitoring.index'))
+                ->assertOk()
+                ->assertSee('PKU-01')
+                ->assertSee('PKU-02');
+        }
+
+        foreach (['koordinator@event.test', 'pengawas@event.test'] as $email) {
+            $user = User::where('email', $email)->firstOrFail();
+            $this->actingAs($user)
+                ->get(route('monitoring.index'))
+                ->assertForbidden();
+        }
+    }
+
+    public function test_monitoring_displays_progress_and_supports_individual_and_zip_downloads(): void
+    {
+        Storage::fake('public');
+
+        $event = Event::where('code', 'EV-CPNS-2026')->firstOrFail();
+        $pku1 = $event->locations()->where('location_code', 'PKU-01')->firstOrFail();
+        $pku2 = $event->locations()->where('location_code', 'PKU-02')->firstOrFail();
+
+        $koordinator = User::where('email', 'koordinator@event.test')->firstOrFail();
+        $pengawas = User::where('email', 'pengawas@event.test')->firstOrFail();
+        $pimpinan = User::where('email', 'pimpinan@event.test')->firstOrFail();
+
+        $attendance = app(AttendanceService::class)->record($koordinator, [
+            'event_location_id' => $pku1->id,
+            'attendance_date' => '2026-12-13',
+            'subject_type' => AttendanceSubjectType::User->value,
+            'status' => AttendanceStatus::Present->value,
+            'photo' => UploadedFile::fake()->image('absen-koor.jpg'),
+            'latitude' => '0.50706770',
+            'longitude' => '101.44777930',
+        ]);
+
+        $docService = app(ActivityDocumentationService::class);
+        $activity = $docService->createActivity($koordinator, [
+            'event_location_id' => $pku1->id,
+            'title' => 'Pembukaan Ujian CAT Sesi Pagi',
+            'activity_date' => '2026-12-13',
+        ]);
+
+        $docService->uploadBeritaAcaraPdf(
+            $koordinator,
+            $activity,
+            UploadedFile::fake()->create('berita-acara.pdf', 300, 'application/pdf'),
+        );
+
+        foreach ($pku1->items()->get() as $index => $item) {
+            $docService->saveItemDocumentation($koordinator, $activity->fresh(), $item, [
+                'status_label' => 'Baik',
+                'photos' => [UploadedFile::fake()->image("item-{$index}.jpg")],
+                'videos' => [UploadedFile::fake()->create("item-{$index}.mp4", 512, 'video/mp4')],
+                'latitude' => '0.50706770',
+                'longitude' => '101.44777930',
+            ]);
+        }
+
+        $activity = $docService->submitActivity($koordinator, $activity->fresh());
+        $activity = app(ActivityReviewService::class)->approveActivity($pengawas, $activity, 'Sudah lengkap');
+
+        $media = ItemDocumentationMedia::firstOrFail();
+
+        // Filter and detail modal check as Pimpinan BKN
+        $this->actingAs($pimpinan);
+
+        Volt::test('monitoring.index')
+            ->assertSee('Pembukaan Ujian CAT Sesi Pagi')
+            ->assertSee('Disetujui (ACC)')
+            ->assertSee('3/3')
+            ->set('locationFilter', (string) $pku2->id)
+            ->assertDontSee('Pembukaan Ujian CAT Sesi Pagi')
+            ->set('locationFilter', (string) $pku1->id)
+            ->assertSee('Pembukaan Ujian CAT Sesi Pagi')
+            ->call('openActivityDetail', $activity->id)
+            ->assertSet('showDetailModal', true)
+            ->assertSee('Pratinjau PDF');
+
+        // Individual file downloads
+        $this->get(route('monitoring.download.berita-acara', $activity))
+            ->assertOk()
+            ->assertDownload("berita-acara-pku-01-{$activity->id}.pdf");
+
+        $this->get(route('monitoring.download.media', $media))
+            ->assertOk()
+            ->assertDownload();
+
+        $this->get(route('monitoring.download.attendance-photo', $attendance))
+            ->assertOk()
+            ->assertDownload();
+
+        // ZIP archive download & content verification
+        $zipResponse = $this->get(route('monitoring.download.activity-zip', $activity));
+        $zipResponse->assertOk()
+            ->assertDownload("kegiatan-pku-01-{$activity->id}.zip");
+
+        $zipPath = $zipResponse->baseResponse->getFile()->getPathname();
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($zipPath) === true);
+        $this->assertNotFalse($zip->locateName('00-ringkasan-kegiatan.txt'));
+        $this->assertNotFalse($zip->locateName("01-berita-acara/berita-acara-pku-01-{$activity->id}.pdf"));
+        $this->assertGreaterThanOrEqual(8, $zip->numFiles); // summary + pdf + 3 photos + 3 videos
+        $zip->close();
+        @unlink($zipPath);
+
+        // Unauthorized roles cannot download
+        $this->actingAs($koordinator);
+        $this->get(route('monitoring.download.berita-acara', $activity))->assertForbidden();
+        $this->get(route('monitoring.download.activity-zip', $activity))->assertForbidden();
+        $this->get(route('monitoring.download.media', $media))->assertForbidden();
+        $this->get(route('monitoring.download.attendance-photo', $attendance))->assertForbidden();
+    }
+}
