@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Enums\AssignmentRole;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -116,6 +117,75 @@ class User extends Authenticatable // implements MustVerifyEmail
         $locationId = $location instanceof Location ? $location->id : $location;
 
         return $this->accessibleLocations($onlyActive)->whereKey($locationId)->exists();
+    }
+
+    /**
+     * Event location assignments for this user.
+     */
+    public function eventLocationAssignments(): HasMany
+    {
+        return $this->hasMany(EventLocationAssignment::class);
+    }
+
+    /**
+     * Event locations assigned to this user.
+     */
+    public function assignedEventLocations(): BelongsToMany
+    {
+        return $this->belongsToMany(EventLocation::class, 'event_location_assignments')
+            ->withPivot('assignment_role')
+            ->withTimestamps();
+    }
+
+    /**
+     * Field members created by this user.
+     */
+    public function fieldMembersCreated(): HasMany
+    {
+        return $this->hasMany(FieldMember::class, 'created_by_user_id');
+    }
+
+    /**
+     * Query event locations accessible by this user based on role and assignments.
+     *
+     * @return Builder<EventLocation>
+     */
+    public function accessibleEventLocations(?AssignmentRole $asRole = null): Builder
+    {
+        $query = EventLocation::query();
+
+        if ($asRole !== null) {
+            return $query->whereHas('assignments', function (Builder $subQuery) use ($asRole): void {
+                $subQuery->where('user_id', $this->id)
+                    ->where('assignment_role', $asRole->value);
+            });
+        }
+
+        if (! $this->hasAnyRole(['administrator', 'pimpinan-bkn', 'inspektorat', 'ppk'])) {
+            $query->whereHas('assignments', fn (Builder $subQuery) => $subQuery->where('user_id', $this->id));
+        }
+
+        return $query;
+    }
+
+    /**
+     * Get IDs of event locations accessible by this user.
+     *
+     * @return Collection<int, int>
+     */
+    public function accessibleEventLocationIds(?AssignmentRole $asRole = null): Collection
+    {
+        return $this->accessibleEventLocations($asRole)->pluck('event_locations.id');
+    }
+
+    /**
+     * Determine whether this user can access the given event location.
+     */
+    public function hasAccessToEventLocation(int|EventLocation $eventLocation, ?AssignmentRole $asRole = null): bool
+    {
+        $locationId = $eventLocation instanceof EventLocation ? $eventLocation->id : $eventLocation;
+
+        return $this->accessibleEventLocations($asRole)->whereKey($locationId)->exists();
     }
 
     /**

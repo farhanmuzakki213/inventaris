@@ -31,6 +31,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Volt::route('movements/create', 'movements.create')
         ->middleware('permission:movements.create')
         ->name('movements.create');
+
+    Volt::route('admin/events', 'admin.events.index')
+        ->middleware('permission:events.manage')
+        ->name('admin.events.index');
+
+    Volt::route('admin/events/{event}/locations', 'admin.events.locations')
+        ->middleware('permission:events.manage')
+        ->name('admin.events.locations');
+
+    Volt::route('admin/users', 'admin.users.index')
+        ->middleware('permission:users.manage')
+        ->name('admin.users.index');
 });
 
 Route::middleware(['auth'])->group(function () {

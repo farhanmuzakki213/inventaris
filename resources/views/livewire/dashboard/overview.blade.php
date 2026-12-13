@@ -95,6 +95,16 @@ new class extends Component {
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+            @can('events.manage')
+                <flux:button variant="primary" size="sm" icon="calendar-days" :href="route('admin.events.index')" wire:navigate>
+                    Manajemen Event
+                </flux:button>
+            @endcan
+            @can('users.manage')
+                <flux:button variant="filled" size="sm" icon="users" :href="route('admin.users.index')" wire:navigate>
+                    Pengguna &amp; Role
+                </flux:button>
+            @endcan
             <flux:badge size="sm" color="zinc">Role: {{ $roleName }}</flux:badge>
             @if ($portalKey)
                 <flux:badge size="sm" color="emerald">Portal: /auth/{{ $portalKey }}</flux:badge>

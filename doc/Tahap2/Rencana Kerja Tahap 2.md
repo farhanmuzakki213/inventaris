@@ -33,6 +33,7 @@ Tahap 1 berfokus pada *stok barang* (`IN`/`OUT`), sedangkan Tahap 2 beralih ke *
 * Penambahan feature test otentikasi multi-URL & RBAC 6 role.
 
 ### Sesi 2 (Hari 1, Jam 5–8): Skema Database Event & Master Data Admin
+**Rincian:** [Sesi 2 - Skema Event & Master Data Admin.md](./Sesi%202%20-%20Skema%20Event%20%26%20Master%20Data%20Admin.md)
 * Migrasi **9 tabel domain event**: `events`, `event_locations`, `event_location_assignments`, `event_location_items`, `field_members`, `attendances`, `activities`, `activity_item_documentations`, `item_documentation_media`.
 * Pembuatan enum pendukung (`AssignmentRole`, `AttendanceSubjectType`, `AttendanceStatus`, `ActivityStatus`, `DocumentationMediaType`) dan model Eloquent beserta relasi & *location scoping* untuk `koordinator` dan `pengawas`.
 * Halaman CRUD Admin (Livewire Volt + Flux UI):
