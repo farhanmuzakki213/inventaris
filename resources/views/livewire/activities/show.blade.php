@@ -470,7 +470,7 @@ new #[Layout('components.layouts.app')] class extends Component {
             @endcan
         </div>
 
-        <div class="grid gap-3 rounded-lg bg-zinc-50 p-3.5 text-xs dark:bg-zinc-800/50 sm:grid-cols-2 lg:grid-cols-3">
+        <div class="grid gap-3 rounded-lg bg-zinc-50 p-3.5 text-xs dark:bg-zinc-800/50 sm:grid-cols-2">
             <div>
                 <div class="text-zinc-500 dark:text-zinc-400">Event</div>
                 <div class="mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
@@ -484,25 +484,12 @@ new #[Layout('components.layouts.app')] class extends Component {
                 </div>
             </div>
             <div>
-                <div class="text-zinc-500 dark:text-zinc-400">Dibuat Oleh</div>
-                <div class="mt-0.5 font-medium text-zinc-800 dark:text-zinc-200">
-                    {{ $activityModel->createdBy?->name ?? '-' }}
-                    
-                </div>
-                <div class="text-zinc-500 dark:text-zinc-400">Diperiksa Oleh</div>
-                @if ($activityModel->reviewedBy)
-                <div class="mt-0.5 font-medium text-zinc-800 dark:text-zinc-200">
-                    {{ $activityModel->reviewedBy->name ?? '-'}}
-                </div>
-                @endif
-            </div>
-            <div>
                 <div class="text-zinc-500 dark:text-zinc-400">Lokasi</div>
                 <div class="mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
                     {{ $activityModel->eventLocation?->location_code }} &mdash; {{ $activityModel->eventLocation?->location_name }}
                 </div>
             </div>
-            <div class="sm:col-span-2 lg:col-span-2">
+            <div>
                 <div class="text-zinc-500 dark:text-zinc-400">Alamat</div>
                 <div class="mt-0.5 font-medium text-zinc-800 dark:text-zinc-200">
                     {{ $activityModel->eventLocation?->address ?: '-' }}
@@ -514,14 +501,14 @@ new #[Layout('components.layouts.app')] class extends Component {
                     {{ $activityModel->eventLocation?->supervisors->pluck('name')->join(', ') ?: '-' }}
                 </div>
             </div>
-            <div class="sm:col-span-1 lg:col-span-2">
+            <div>
                 <div class="text-zinc-500 dark:text-zinc-400">Koordinator</div>
                 <div class="mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
                     {{ $activityModel->eventLocation?->coordinators->pluck('name')->join(', ') ?: '-' }}
                 </div>
             </div>
             @if ($activityModel->description)
-                <div class="sm:col-span-2 lg:col-span-3 border-t border-zinc-200/70 pt-2 dark:border-zinc-700/70">
+                <div class="sm:col-span-2 border-t border-zinc-200/70 pt-2 dark:border-zinc-700/70">
                     <div class="text-zinc-500 dark:text-zinc-400">Deskripsi Kegiatan</div>
                     <div class="mt-0.5 text-zinc-800 dark:text-zinc-200">{{ $activityModel->description }}</div>
                 </div>
