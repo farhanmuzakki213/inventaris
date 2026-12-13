@@ -203,12 +203,15 @@ class MonitoringService
             $hasDownloadableLocationFiles = $attendanceStats['total'] > 0
                 || $activityRows->contains(fn (array $row): bool => $row['has_downloadable_files']);
 
+            $progress = $this->computeLocationProgress($activityRows);
+
             return [
                 'location' => $location,
                 'attendanceStats' => $attendanceStats,
                 'attendances' => $locationAttendances,
                 'activityStats' => $activityStats,
                 'activities' => $activityRows,
+                'progress' => $progress,
                 'readinessStatus' => $readinessStatus,
                 'readinessLabel' => $readinessLabel,
                 'hasDownloadableLocationFiles' => $hasDownloadableLocationFiles,
@@ -284,6 +287,65 @@ class MonitoringService
             'mapMarkers' => $mapMarkers,
             'recentArchiveJobs' => $recentArchiveJobs,
             'recentDownloadLogs' => $recentDownloadLogs,
+        ];
+    }
+
+    /**
+     * Compute composite readiness progress for a single event location from item documentation completeness (40%),
+     * Berita Acara PDF upload (30%), and Approved (ACC) status (30%).
+     *
+     * @param  Collection<int, array<string, mixed>>  $activityRows
+     * @return array{
+     *     item_pct: int,
+     *     pdf_pct: int,
+     *     acc_pct: int,
+     *     progress_pct: int,
+     *     pdf_count: int,
+     *     approved_activities: int,
+     *     total_activities: int,
+     * }
+     */
+    public function computeLocationProgress(Collection $activityRows): array
+    {
+        $totalActivities = $activityRows->count();
+        if ($totalActivities === 0) {
+            return [
+                'item_pct' => 0,
+                'pdf_pct' => 0,
+                'acc_pct' => 0,
+                'progress_pct' => 0,
+                'pdf_count' => 0,
+                'approved_activities' => 0,
+                'total_activities' => 0,
+            ];
+        }
+
+        $itemRatios = $activityRows->map(function (array $row): float {
+            $totalItems = (int) ($row['summary']['total_items'] ?? 0);
+            $completedItems = (int) ($row['summary']['completed_items'] ?? 0);
+
+            return $totalItems > 0 ? min(1.0, $completedItems / $totalItems) : 0.0;
+        });
+
+        $pdfCount = $activityRows->filter(
+            fn (array $row): bool => (bool) ($row['summary']['has_pdf'] ?? false)
+        )->count();
+        $approvedCount = $activityRows->filter(
+            fn (array $row): bool => $row['activity']->status === ActivityStatus::Approved
+        )->count();
+
+        $avgItem = (float) $itemRatios->avg();
+        $avgPdf = $pdfCount / $totalActivities;
+        $avgAcc = $approvedCount / $totalActivities;
+
+        return [
+            'item_pct' => (int) round($avgItem * 100),
+            'pdf_pct' => (int) round($avgPdf * 100),
+            'acc_pct' => (int) round($avgAcc * 100),
+            'progress_pct' => (int) round((($avgItem * 0.40) + ($avgPdf * 0.30) + ($avgAcc * 0.30)) * 100),
+            'pdf_count' => $pdfCount,
+            'approved_activities' => $approvedCount,
+            'total_activities' => $totalActivities,
         ];
     }
 

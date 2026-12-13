@@ -99,20 +99,39 @@ class MonitoringDashboardAndDownloadTest extends TestCase
 
         $media = ItemDocumentationMedia::firstOrFail();
 
-        // Filter and detail modal check as Pimpinan BKN
+        // Filter, ringkasan lokasi, dan navigasi ke kegiatan titik lokasi sebagai Pimpinan BKN
         $this->actingAs($pimpinan);
 
         Volt::test('monitoring.index')
-            ->assertSee('Pembukaan Ujian CAT Sesi Pagi')
-            ->assertSee('Disetujui (ACC)')
-            ->assertSee('3/3')
-            ->set('locationFilter', (string) $pku2->id)
+            ->assertSee('Progres Kesiapan Lokasi')
+            ->assertSee('100%')
+            ->assertSee('0%')
+            ->assertSee('Detail Kegiatan')
+            ->assertSee('Unduh ZIP Lokasi')
+            ->assertSee('1/1')
             ->assertDontSee('Pembukaan Ujian CAT Sesi Pagi')
+            ->set('locationFilter', (string) $pku2->id)
+            ->assertSee('0%')
+            ->assertDontSee('100%')
             ->set('locationFilter', (string) $pku1->id)
+            ->assertSee('100%')
+            ->assertSee('Detail Kegiatan');
+
+        // Halaman kegiatan titik lokasi terfilter (?location=) dan halaman detail kegiatan utuh beserta tombol unduh
+        $this->get(route('activities.index', ['location' => $pku1->id]))
+            ->assertOk()
             ->assertSee('Pembukaan Ujian CAT Sesi Pagi')
-            ->call('openActivityDetail', $activity->id)
-            ->assertSet('showDetailModal', true)
-            ->assertSee('Pratinjau PDF');
+            ->assertSee('Disetujui (ACC)');
+
+        $this->get(route('activities.index', ['location' => $pku2->id]))
+            ->assertOk()
+            ->assertDontSee('Pembukaan Ujian CAT Sesi Pagi');
+
+        $this->get(route('activities.show', $activity))
+            ->assertOk()
+            ->assertSee('Pembukaan Ujian CAT Sesi Pagi')
+            ->assertSee('Unduh PDF')
+            ->assertSee('Unduh ZIP Kegiatan');
 
         // Individual file downloads
         $this->get(route('monitoring.download.berita-acara', $activity))

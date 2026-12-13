@@ -159,23 +159,6 @@ class DashboardService
         $locationSummaries = $this->mapLocationSummaries($locationsData);
 
         if ($roleName === 'pimpinan-bkn') {
-            $eventSummaries = $overview['events']->map(function (Event $event) use ($locationsData): array {
-                $eventLocs = $locationsData->filter(fn (array $e): bool => $e['location']->event_id === $event->id);
-                $locTotal = $eventLocs->count();
-                $locReady = $eventLocs->where('readinessStatus', 'ready')->count();
-                $actTotal = (int) $eventLocs->sum(fn (array $e): int => $e['activityStats']['total']);
-                $actApproved = (int) $eventLocs->sum(fn (array $e): int => $e['activityStats']['approved']);
-
-                return [
-                    'event' => $event,
-                    'total_locations' => $locTotal,
-                    'ready_locations' => $locReady,
-                    'total_activities' => $actTotal,
-                    'approved_activities' => $actApproved,
-                    'progress_pct' => $locTotal > 0 ? (int) round(($locReady / $locTotal) * 100) : 0,
-                ];
-            });
-
             return [
                 'roleName' => 'pimpinan-bkn',
                 'roleLabel' => 'Pimpinan BKN',
@@ -183,7 +166,6 @@ class DashboardService
                 'events' => $overview['events'],
                 'mapMarkers' => $overview['mapMarkers'],
                 'locationSummaries' => $locationSummaries,
-                'eventSummaries' => $eventSummaries,
                 'kpis' => [
                     [
                         'label' => 'Titik Lokasi Terpantau',
@@ -528,6 +510,7 @@ class DashboardService
             $location = $entry['location'];
             $attStats = $entry['attendanceStats'];
             $actStats = $entry['activityStats'];
+            $progress = $entry['progress'];
 
             return [
                 'id' => $location->id,
@@ -544,6 +527,11 @@ class DashboardService
                 'submitted_activities' => $actStats['submitted'],
                 'revision_activities' => $actStats['needs_revision'],
                 'pdf_count' => $actStats['pdf_count'],
+                'item_pct' => $progress['item_pct'],
+                'pdf_pct' => $progress['pdf_pct'],
+                'acc_pct' => $progress['acc_pct'],
+                'progress_pct' => $progress['progress_pct'],
+                'progress' => $progress,
                 'items_count' => $location->items->count(),
                 'coordinators' => $location->coordinators->pluck('name')->join(', ') ?: '-',
                 'supervisors' => $location->supervisors->pluck('name')->join(', ') ?: '-',

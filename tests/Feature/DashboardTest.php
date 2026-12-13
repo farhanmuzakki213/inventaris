@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\AssignmentRole;
 use App\Enums\AttendanceStatus;
 use App\Enums\AttendanceSubjectType;
 use App\Models\Event;
@@ -9,6 +10,7 @@ use App\Models\User;
 use App\Services\ActivityDocumentationService;
 use App\Services\ActivityReviewService;
 use App\Services\AttendanceService;
+use App\Services\DashboardService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -115,7 +117,11 @@ class DashboardTest extends TestCase
             ->get(route('dashboard'))
             ->assertOk()
             ->assertSee('Dashboard Pimpinan BKN')
-            ->assertSee('Progres Kesiapan per Event')
+            ->assertSee('Progres Kesiapan per Titik Lokasi')
+            ->assertSee('Titik Lokasi')
+            ->assertSee('Pengawas & Koordinator')
+            ->assertSee('Pengawas Lapangan')
+            ->assertSee('Koordinator Lapangan')
             ->assertSee('Peta Sebaran Titik Lokasi Event')
             ->assertDontSee('Kesiapan Konfigurasi Lokasi');
 
@@ -155,5 +161,120 @@ class DashboardTest extends TestCase
             ->assertSee('Kegiatan Perlu Perbaikan')
             ->assertSee('Mohon perjelas foto panel')
             ->assertDontSee('Peta Sebaran Titik Lokasi Event');
+    }
+
+    public function test_location_progress_bar_reflects_item_completeness_pdf_and_acc_status(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        Storage::fake('public');
+
+        $event = Event::where('code', 'EV-CPNS-2026')->firstOrFail();
+        $pku1 = $event->locations()->where('location_code', 'PKU-01')->firstOrFail();
+        $pku2 = $event->locations()->where('location_code', 'PKU-02')->firstOrFail();
+
+        $koordinator = User::where('email', 'koordinator@event.test')->firstOrFail();
+        $pengawas = User::where('email', 'pengawas@event.test')->firstOrFail();
+        $pimpinan = User::where('email', 'pimpinan@event.test')->firstOrFail();
+
+        $docService = app(ActivityDocumentationService::class);
+        $reviewService = app(ActivityReviewService::class);
+        $dashboardService = app(DashboardService::class);
+
+        // 0. Baseline: both locations at 0%
+        $locations = $dashboardService->buildForUser($pimpinan)['locationSummaries']->keyBy('id');
+        $this->assertSame(0, $locations[$pku1->id]['progress_pct']);
+        $this->assertSame(0, $locations[$pku2->id]['progress_pct']);
+
+        // 1. Document 1 of 3 items at PKU-01 without PDF or ACC -> 1/3 * 40% = 13%
+        $act1 = $docService->createActivity($koordinator, [
+            'event_location_id' => $pku1->id,
+            'title' => 'Sesi 1 PKU-01',
+            'activity_date' => '2026-12-13',
+        ]);
+        $pku1Items = $pku1->items()->get();
+        $docService->saveItemDocumentation($koordinator, $act1->fresh(), $pku1Items[0], [
+            'photos' => [UploadedFile::fake()->image('i0.jpg')],
+            'videos' => [UploadedFile::fake()->create('i0.mp4', 400, 'video/mp4')],
+            'latitude' => '0.50706770',
+            'longitude' => '101.44777930',
+        ]);
+
+        $locations = $dashboardService->buildForUser($pimpinan)['locationSummaries']->keyBy('id');
+        $this->assertSame(33, $locations[$pku1->id]['item_pct']);
+        $this->assertSame(0, $locations[$pku1->id]['pdf_pct']);
+        $this->assertSame(0, $locations[$pku1->id]['acc_pct']);
+        $this->assertSame(13, $locations[$pku1->id]['progress_pct']);
+        $this->assertSame(0, $locations[$pku2->id]['progress_pct']);
+
+        // 2. Complete remaining items at PKU-01 + upload Berita Acara PDF + submit (not yet ACC) -> 70%
+        foreach ([1, 2] as $idx) {
+            $docService->saveItemDocumentation($koordinator, $act1->fresh(), $pku1Items[$idx], [
+                'photos' => [UploadedFile::fake()->image("i{$idx}.jpg")],
+                'videos' => [UploadedFile::fake()->create("i{$idx}.mp4", 400, 'video/mp4')],
+                'latitude' => '0.50706770',
+                'longitude' => '101.44777930',
+            ]);
+        }
+        $docService->uploadBeritaAcaraPdf(
+            $koordinator,
+            $act1->fresh(),
+            UploadedFile::fake()->create('ba1.pdf', 200, 'application/pdf'),
+        );
+        $act1 = $docService->submitActivity($koordinator, $act1->fresh());
+
+        $locations = $dashboardService->buildForUser($pimpinan)['locationSummaries']->keyBy('id');
+        $this->assertSame(100, $locations[$pku1->id]['item_pct']);
+        $this->assertSame(100, $locations[$pku1->id]['pdf_pct']);
+        $this->assertSame(0, $locations[$pku1->id]['acc_pct']);
+        $this->assertSame(70, $locations[$pku1->id]['progress_pct']);
+        $this->assertSame(0, $locations[$pku2->id]['progress_pct']);
+
+        // 3. Approve PKU-01 activity -> PKU-01 at 100%, PKU-02 still at 0%
+        $reviewService->approveActivity($pengawas, $act1, 'Lengkap');
+
+        $locations = $dashboardService->buildForUser($pimpinan)['locationSummaries']->keyBy('id');
+        $this->assertSame(100, $locations[$pku1->id]['item_pct']);
+        $this->assertSame(100, $locations[$pku1->id]['pdf_pct']);
+        $this->assertSame(100, $locations[$pku1->id]['acc_pct']);
+        $this->assertSame(100, $locations[$pku1->id]['progress_pct']);
+        $this->assertSame(0, $locations[$pku2->id]['progress_pct']);
+
+        // 4. Complete and approve PKU-02 -> both locations at 100%
+        $pku2->assignments()->create([
+            'user_id' => $koordinator->id,
+            'assignment_role' => AssignmentRole::Coordinator->value,
+        ]);
+        $pku2->assignments()->create([
+            'user_id' => $pengawas->id,
+            'assignment_role' => AssignmentRole::Supervisor->value,
+        ]);
+
+        $act2 = $docService->createActivity($koordinator, [
+            'event_location_id' => $pku2->id,
+            'title' => 'Sesi 1 PKU-02',
+            'activity_date' => '2026-12-13',
+        ]);
+        foreach ($pku2->items()->get() as $idx => $item) {
+            $docService->saveItemDocumentation($koordinator, $act2->fresh(), $item, [
+                'photos' => [UploadedFile::fake()->image("p2-{$idx}.jpg")],
+                'videos' => [UploadedFile::fake()->create("p2-{$idx}.mp4", 400, 'video/mp4')],
+                'latitude' => '0.46489120',
+                'longitude' => '101.38495010',
+            ]);
+        }
+        $docService->uploadBeritaAcaraPdf(
+            $koordinator,
+            $act2->fresh(),
+            UploadedFile::fake()->create('ba2.pdf', 200, 'application/pdf'),
+        );
+        $act2 = $docService->submitActivity($koordinator, $act2->fresh());
+        $reviewService->approveActivity($pengawas, $act2, 'OK');
+
+        $locations = $dashboardService->buildForUser($pimpinan)['locationSummaries']->keyBy('id');
+        $this->assertSame(100, $locations[$pku1->id]['progress_pct']);
+        $this->assertSame(100, $locations[$pku2->id]['item_pct']);
+        $this->assertSame(100, $locations[$pku2->id]['pdf_pct']);
+        $this->assertSame(100, $locations[$pku2->id]['acc_pct']);
+        $this->assertSame(100, $locations[$pku2->id]['progress_pct']);
     }
 }

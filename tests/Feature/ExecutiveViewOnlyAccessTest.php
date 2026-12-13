@@ -77,11 +77,12 @@ class ExecutiveViewOnlyAccessTest extends TestCase
                 ->call('submit')
                 ->assertForbidden();
 
-            // 2. Kegiatan & Dokumentasi Index: can view list, cannot see create button, create actions return 403
-            $this->get(route('activities.index'))
+            // 2. Kegiatan & Dokumentasi Index: can view list (including ?location= filter), cannot see create button, create actions return 403
+            $this->get(route('activities.index', ['location' => $pku1->id]))
                 ->assertOk()
                 ->assertSee('Kegiatan Uji View Only Eksekutif')
                 ->assertSee('Lihat Detail')
+                ->assertSee('Kembali ke Monitoring')
                 ->assertDontSee('Buat Kegiatan Baru');
 
             Volt::test('activities.index')
@@ -95,11 +96,13 @@ class ExecutiveViewOnlyAccessTest extends TestCase
                 ->call('createActivity')
                 ->assertForbidden();
 
-            // 3. Kegiatan & Dokumentasi Detail: can view PDF/items, cannot see edit/submit/audit controls, write actions return 403
+            // 3. Kegiatan & Dokumentasi Detail: can view PDF/items & download buttons, cannot see edit/submit/audit controls, write actions return 403
             $this->get(route('activities.show', $activity))
                 ->assertOk()
                 ->assertSee('Kegiatan Uji View Only Eksekutif')
                 ->assertSee($firstItem->item_code)
+                ->assertSee('Unduh PDF')
+                ->assertSee('Unduh ZIP Kegiatan')
                 ->assertDontSee('Ajukan ke Pengawas')
                 ->assertDontSee('Ganti PDF')
                 ->assertDontSee('Perbarui Bukti')

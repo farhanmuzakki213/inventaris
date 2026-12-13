@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Url;
 use Livewire\Volt\Component;
 use Livewire\WithPagination;
 
@@ -16,6 +17,7 @@ new #[Layout('components.layouts.app')] class extends Component {
 
     public string $search = '';
 
+    #[Url(as: 'location')]
     public string $locationFilter = '';
 
     public string $statusFilter = '';
@@ -151,11 +153,19 @@ new #[Layout('components.layouts.app')] class extends Component {
             </flux:subheading>
         </div>
 
-        @can('activities.create')
-            <flux:button variant="primary" icon="plus" wire:click="openCreateModal">
-                Buat Kegiatan Baru
-            </flux:button>
-        @endcan
+        <div class="flex flex-wrap items-center gap-2">
+            @can('monitoring.view')
+                <flux:button size="sm" variant="filled" icon="arrow-left" :href="route('monitoring.index')" wire:navigate>
+                    Kembali ke Monitoring
+                </flux:button>
+            @endcan
+
+            @can('activities.create')
+                <flux:button variant="primary" icon="plus" wire:click="openCreateModal">
+                    Buat Kegiatan Baru
+                </flux:button>
+            @endcan
+        </div>
     </div>
 
     @if (session('status'))

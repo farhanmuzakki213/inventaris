@@ -287,7 +287,7 @@ new #[Layout('components.layouts.app')] class extends Component {
                     :variant="$activeTab === 'locations' ? 'primary' : 'filled'"
                     wire:click="setTab('locations')"
                 >
-                    Detail Lokasi &amp; Kegiatan ({{ $locationsData->count() }})
+                    Ringkasan Titik Lokasi ({{ $locationsData->count() }})
                 </flux:button>
                 <flux:button
                     size="sm"
@@ -315,46 +315,52 @@ new #[Layout('components.layouts.app')] class extends Component {
         </div>
     </div>
 
-    <!-- Tab 1: Detail Lokasi, Kegiatan & Absensi -->
+    <!-- Tab 1: Ringkasan Titik Lokasi -->
     @if ($activeTab === 'locations')
-        <div class="space-y-4">
+        <div class="space-y-3">
             @forelse ($locationsData as $entry)
                 @php
                     $location = $entry['location'];
                     $attStats = $entry['attendanceStats'];
-                    $attendances = $entry['attendances'];
                     $actStats = $entry['activityStats'];
-                    $activities = $entry['activities'];
                     $readinessColor = $readinessBadgeColors[$entry['readinessStatus']] ?? 'zinc';
                 @endphp
 
                 <div
                     wire:key="mon-loc-{{ $location->id }}"
-                    x-data="{ section: 'activities' }"
-                    class="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900"
+                    class="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900"
                 >
-                    <!-- Header Lokasi Ringkas -->
-                    <div class="flex flex-col gap-3 border-b border-zinc-100 pb-4 dark:border-zinc-800 lg:flex-row lg:items-center lg:justify-between">
-                        <div class="space-y-1">
+                    <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                        <div class="min-w-0 space-y-1">
                             <div class="flex flex-wrap items-center gap-2">
                                 <span class="font-mono text-xs font-semibold text-zinc-500 dark:text-zinc-400">{{ $location->event?->code }}</span>
                                 <span class="text-zinc-300 dark:text-zinc-700">&bull;</span>
                                 <flux:badge size="sm" color="blue">{{ $location->location_code }}</flux:badge>
                                 <flux:badge size="sm" :color="$readinessColor">{{ $entry['readinessLabel'] }}</flux:badge>
                             </div>
-                            <flux:heading size="lg">{{ $location->location_name }}</flux:heading>
+                            <flux:heading size="lg" class="truncate">{{ $location->location_name }}</flux:heading>
                             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
-                                <span>Koordinator: <strong class="font-medium text-zinc-700 dark:text-zinc-300">{{ $location->coordinators->pluck('name')->join(', ') ?: '-' }}</strong></span>
-                                <span>&bull;</span>
                                 <span>Pengawas: <strong class="font-medium text-zinc-700 dark:text-zinc-300">{{ $location->supervisors->pluck('name')->join(', ') ?: '-' }}</strong></span>
                                 <span>&bull;</span>
-                                <span>{{ $location->items->count() }} Item Wajib &bull; {{ $attStats['active_field_members'] }} Anggota Aktif</span>
+                                <span>Koordinator: <strong class="font-medium text-zinc-700 dark:text-zinc-300">{{ $location->coordinators->pluck('name')->join(', ') ?: '-' }}</strong></span>
+                                <span>&bull;</span>
+                                <span>{{ $location->items->count() }} Item Wajib</span>
                             </div>
                         </div>
 
-                        @can('monitoring.download')
-                            @if ($entry['hasDownloadableLocationFiles'])
-                                <div class="flex flex-wrap items-center gap-2">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <flux:button
+                                size="sm"
+                                variant="filled"
+                                icon="clipboard-document-list"
+                                :href="route('activities.index', ['location' => $location->id])"
+                                wire:navigate
+                            >
+                                Detail Kegiatan
+                            </flux:button>
+
+                            @can('monitoring.download')
+                                @if ($entry['hasDownloadableLocationFiles'])
                                     <flux:button
                                         size="sm"
                                         variant="filled"
@@ -371,180 +377,25 @@ new #[Layout('components.layouts.app')] class extends Component {
                                     >
                                         Unduh ZIP Lokasi
                                     </flux:button>
-                                </div>
-                            @endif
-                        @endcan
-                    </div>
-
-                    <!-- Sub-Navigasi Lokasi (Kegiatan vs Absensi) -->
-                    <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
-                        <div class="flex flex-wrap items-center gap-1.5">
-                            <button
-                                type="button"
-                                @click="section = 'activities'"
-                                :class="section === 'activities'
-                                    ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                                    : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'"
-                                class="rounded-lg px-3 py-1.5 text-xs font-medium transition"
-                            >
-                                Kegiatan &amp; Berita Acara ({{ $actStats['total'] }})
-                            </button>
-                            <button
-                                type="button"
-                                @click="section = 'attendances'"
-                                :class="section === 'attendances'
-                                    ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                                    : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'"
-                                class="rounded-lg px-3 py-1.5 text-xs font-medium transition"
-                            >
-                                Absensi Harian ({{ $attStats['total'] }})
-                            </button>
-                        </div>
-
-                        <div class="text-xs text-zinc-500 dark:text-zinc-400">
-                            <span x-show="section === 'activities'">
-                                ACC: {{ $actStats['approved'] }}/{{ $actStats['total'] }} &bull; PDF: {{ $actStats['pdf_count'] }}/{{ $actStats['total'] }}
-                            </span>
-                            <span x-show="section === 'attendances'" x-cloak>
-                                Hadir: {{ $attStats['present'] }} &bull; Izin: {{ $attStats['permission'] }} &bull; Tidak Hadir: {{ $attStats['absent'] }}
-                            </span>
+                                @endif
+                            @endcan
                         </div>
                     </div>
 
-                    <!-- Sub-bagian 1: Kegiatan & Berita Acara -->
-                    <div x-show="section === 'activities'" class="mt-3">
-                        @if ($activities->isEmpty())
-                            <div class="rounded-lg border border-dashed border-zinc-300 p-4 text-center text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
-                                Belum ada kegiatan dibuat di titik lokasi ini.
-                            </div>
-                        @else
-                            <div class="divide-y divide-zinc-100 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-700">
-                                @foreach ($activities as $row)
-                                    @php
-                                        $activity = $row['activity'];
-                                        $summary = $row['summary'];
-                                        $percentage = $row['percentage'];
-                                    @endphp
-                                    <div wire:key="mon-act-{{ $activity->id }}" class="flex flex-col gap-3 p-3.5 lg:flex-row lg:items-center lg:justify-between">
-                                        <div class="min-w-0 flex-1 space-y-1.5">
-                                            <div class="flex flex-wrap items-center gap-2">
-                                                <span class="font-semibold text-zinc-900 dark:text-zinc-100">{{ $activity->title }}</span>
-                                                <flux:badge size="sm" :color="$activity->status->badgeColor()">
-                                                    {{ $activity->status->label() }}
-                                                </flux:badge>
-                                            </div>
-
-                                            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
-                                                <span>{{ $activity->activity_date?->format('d M Y') ?? '-' }}</span>
-                                                <span>&bull;</span>
-                                                <span>Koordinator: {{ $activity->createdBy?->name ?? '-' }}</span>
-                                                <span>&bull;</span>
-                                                <span>Item: <strong class="text-zinc-700 dark:text-zinc-200">{{ $summary['completed_items'] }}/{{ $summary['total_items'] }}</strong> ({{ $percentage }}%)</span>
-                                                <span>&bull;</span>
-                                                <span class="{{ $summary['has_pdf'] ? 'text-emerald-700 dark:text-emerald-400 font-medium' : 'text-amber-700 dark:text-amber-400' }}">
-                                                    {{ $summary['has_pdf'] ? 'PDF Berita Acara Ada' : 'PDF Belum Ada' }}
-                                                </span>
-                                            </div>
-
-                                            <div class="h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-700">
-                                                <div class="h-full bg-emerald-600" style="width: {{ $percentage }}%"></div>
-                                            </div>
-                                        </div>
-
-                                        <div class="flex flex-wrap items-center gap-2">
-                                            <flux:button size="sm" variant="filled" icon="eye" wire:click="openActivityDetail({{ $activity->id }})">
-                                                Lihat Bukti
-                                            </flux:button>
-
-                                            @can('monitoring.download')
-                                                @if ($summary['has_pdf'])
-                                                    <!-- <flux:button
-                                                        size="sm"
-                                                        variant="filled"
-                                                        icon="document-arrow-down"
-                                                        :href="route('monitoring.download.berita-acara', $activity)"
-                                                    >
-                                                        PDF
-                                                    </flux:button> -->
-                                                @endif
-
-                                                @if ($row['has_downloadable_files'])
-                                                    <!-- <flux:button
-                                                        size="sm"
-                                                        variant="primary"
-                                                        icon="archive-box-arrow-down"
-                                                        :href="route('monitoring.download.activity-zip', $activity)"
-                                                    >
-                                                        ZIP
-                                                    </flux:button> -->
-                                                @endif
-                                            @endcan
-                                        </div>
-                                    </div>
-                                @endforeach
-                            </div>
-                        @endif
+                    <div class="mt-3 rounded-lg bg-zinc-50 p-3 dark:bg-zinc-800/50">
+                        <x-location-progress-bar :progress="$entry['progress']" :compact="true" />
                     </div>
 
-                    <!-- Sub-bagian 2: Absensi Harian (Toggle via Alpine) -->
-                    <div x-show="section === 'attendances'" x-cloak class="mt-3 space-y-3">
-                        <div class="flex flex-wrap items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400">
-                            <span>Pengawas: <strong>{{ $attStats['supervisor_entries'] }}</strong></span>
-                            <span>&bull;</span>
-                            <span>Koordinator: <strong>{{ $attStats['coordinator_entries'] }}</strong></span>
-                            <span>&bull;</span>
-                            <span>Anggota Lapangan: <strong>{{ $attStats['field_member_entries'] }}</strong></span>
+                    <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span>Kegiatan: <strong class="text-zinc-700 dark:text-zinc-200">{{ $actStats['total'] }}</strong></span>
+                            <span>ACC: <strong class="text-zinc-700 dark:text-zinc-200">{{ $actStats['approved'] }}/{{ $actStats['total'] }}</strong></span>
+                            <span>PDF: <strong class="text-zinc-700 dark:text-zinc-200">{{ $actStats['pdf_count'] }}/{{ $actStats['total'] }}</strong></span>
                         </div>
-
-                        @if ($attendances->isEmpty())
-                            <div class="rounded-lg border border-dashed border-zinc-300 p-4 text-center text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
-                                Belum ada absensi harian tercatat di titik lokasi ini.
-                            </div>
-                        @else
-                            <div class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                                @foreach ($attendances as $att)
-                                    @php
-                                        $subjectName = $att->subject_type === AttendanceSubjectType::User
-                                            ? ($att->user?->name ?? 'Petugas')
-                                            : ($att->fieldMember?->name ?? 'Anggota Lapangan');
-                                        $photoUrl = asset('storage/'.ltrim($att->photo_path, '/'));
-                                    @endphp
-                                    <div wire:key="mon-att-{{ $att->id }}" class="flex items-center gap-3 rounded-lg border border-zinc-200 p-2.5 text-xs dark:border-zinc-700">
-                                        <button
-                                            type="button"
-                                            @click="lightboxUrl = @js($photoUrl); lightboxTitle = @js($subjectName)"
-                                            class="shrink-0"
-                                        >
-                                            <img src="{{ $photoUrl }}" alt="Absensi {{ $subjectName }}" class="h-12 w-12 rounded object-cover" />
-                                        </button>
-                                        <div class="min-w-0 flex-1">
-                                            <div class="truncate font-semibold text-zinc-900 dark:text-zinc-100">{{ $subjectName }}</div>
-                                            <div class="text-[11px] text-zinc-500">
-                                                {{ $att->attendance_date?->format('d M Y') }} &bull; {{ $att->status->label() }}
-                                            </div>
-                                            <div class="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
-                                                <a
-                                                    href="https://www.google.com/maps?q={{ $att->latitude }},{{ $att->longitude }}"
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    class="text-blue-600 underline dark:text-blue-400"
-                                                >
-                                                    GPS
-                                                </a>
-                                                @can('monitoring.download')
-                                                    <a
-                                                        href="{{ route('monitoring.download.attendance-photo', $att) }}"
-                                                        class="font-medium text-emerald-700 underline dark:text-emerald-400"
-                                                    >
-                                                        Unduh Foto
-                                                    </a>
-                                                @endcan
-                                            </div>
-                                        </div>
-                                    </div>
-                                @endforeach
-                            </div>
-                        @endif
+                        <div>
+                            Absensi: <strong class="text-zinc-700 dark:text-zinc-200">{{ $attStats['total'] }}</strong> entri
+                            (Hadir: {{ $attStats['present'] }}, Izin: {{ $attStats['permission'] }}, Tidak Hadir: {{ $attStats['absent'] }})
+                        </div>
                     </div>
                 </div>
             @empty

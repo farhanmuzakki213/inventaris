@@ -286,6 +286,8 @@ new #[Layout('components.layouts.app')] class extends Component {
             ->keyBy('event_location_item_id');
 
         $activeExistingDoc = $this->activeItemId ? $docsByItemId->get($this->activeItemId) : null;
+        $hasDownloadableFiles = $activity->berita_acara_pdf_path !== null
+            || $docsByItemId->contains(fn (ActivityItemDocumentation $doc) => $doc->media->isNotEmpty());
 
         return [
             'activityModel' => $activity,
@@ -295,6 +297,7 @@ new #[Layout('components.layouts.app')] class extends Component {
             'canEdit' => $this->canEditActivity(),
             'canViewAuditLog' => $canViewAuditLog,
             'activeExistingDoc' => $activeExistingDoc,
+            'hasDownloadableFiles' => $hasDownloadableFiles,
         ];
     }
 
@@ -320,7 +323,7 @@ new #[Layout('components.layouts.app')] class extends Component {
     <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
             <div class="flex flex-wrap items-center gap-2">
-                <flux:button size="sm" variant="ghost" icon="arrow-left" :href="route('activities.index')" wire:navigate>
+                <flux:button size="sm" variant="ghost" icon="arrow-left" :href="route('activities.index', ['location' => $activityModel->event_location_id])" wire:navigate>
                     Kembali
                 </flux:button>
                 <flux:badge size="sm" color="zinc">{{ $activityModel->eventLocation?->location_code }}</flux:badge>
@@ -334,16 +337,42 @@ new #[Layout('components.layouts.app')] class extends Component {
             </flux:subheading>
         </div>
 
-        @if ($canEdit && auth()->user()?->can('activities.submit'))
-            <flux:button
-                variant="primary"
-                icon="paper-airplane"
-                wire:click="submitForReview"
-                :disabled="! $summary['is_ready_to_submit']"
-            >
-                Ajukan ke Pengawas
-            </flux:button>
-        @endif
+        <div class="flex flex-wrap items-center gap-2">
+            @can('monitoring.download')
+                @if ($activityModel->berita_acara_pdf_path)
+                    <flux:button
+                        size="sm"
+                        variant="filled"
+                        icon="document-arrow-down"
+                        :href="route('monitoring.download.berita-acara', $activityModel)"
+                    >
+                        Unduh PDF
+                    </flux:button>
+                @endif
+
+                @if ($hasDownloadableFiles)
+                    <flux:button
+                        size="sm"
+                        variant="filled"
+                        icon="archive-box-arrow-down"
+                        :href="route('monitoring.download.activity-zip', $activityModel)"
+                    >
+                        Unduh ZIP Kegiatan
+                    </flux:button>
+                @endif
+            @endcan
+
+            @if ($canEdit && auth()->user()?->can('activities.submit'))
+                <flux:button
+                    variant="primary"
+                    icon="paper-airplane"
+                    wire:click="submitForReview"
+                    :disabled="! $summary['is_ready_to_submit']"
+                >
+                    Ajukan ke Pengawas
+                </flux:button>
+            @endif
+        </div>
     </div>
 
     @if (session('status'))

@@ -98,44 +98,13 @@ new class extends Component {
     <x-dashboard.kpi-grid :kpis="$kpis" />
 
     @if ($roleName === 'pimpinan-bkn')
-        <!-- Pimpinan BKN: Peta Sebaran + Ringkasan Event + Ringkasan Lokasi -->
+        <!-- Pimpinan BKN: Peta Sebaran + Progres per Titik Lokasi -->
         <x-dashboard.location-map :markers="$mapMarkers" />
 
-        @if ($eventSummaries->isNotEmpty())
-            <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
-                <flux:heading size="lg">Progres Kesiapan per Event</flux:heading>
-                <div class="grid gap-3 md:grid-cols-2">
-                    @foreach ($eventSummaries as $evSummary)
-                        @php $ev = $evSummary['event']; @endphp
-                        <div class="space-y-2 rounded-lg border border-zinc-200 p-4 dark:border-zinc-700">
-                            <div class="flex items-start justify-between gap-2">
-                                <div>
-                                    <div class="text-xs font-mono text-zinc-500">{{ $ev->code }}</div>
-                                    <div class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{{ $ev->name }}</div>
-                                </div>
-                                <flux:badge size="sm" :color="$evSummary['progress_pct'] === 100 ? 'green' : 'blue'">
-                                    {{ $evSummary['ready_locations'] }}/{{ $evSummary['total_locations'] }} Lokasi Siap
-                                </flux:badge>
-                            </div>
-                            <div class="h-2 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-700">
-                                <div class="h-full bg-emerald-600" style="width: {{ $evSummary['progress_pct'] }}%"></div>
-                            </div>
-                            <div class="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
-                                <span>Kegiatan ACC: {{ $evSummary['approved_activities'] }}/{{ $evSummary['total_activities'] }}</span>
-                                <a href="{{ route('monitoring.index', ['event' => $ev->id]) }}" class="font-medium text-blue-600 hover:underline dark:text-blue-400" wire:navigate>
-                                    Lihat Detail &rarr;
-                                </a>
-                            </div>
-                        </div>
-                    @endforeach
-                </div>
-            </div>
-        @endif
-
-        <x-dashboard.location-readiness-table :locations="$locationSummaries" />
+        <x-dashboard.location-progress-cards :locations="$locationSummaries" />
 
     @elseif ($roleName === 'inspektorat')
-        <!-- Inspektorat: Peta Sebaran + Prioritas Temuan & Revisi + Ringkasan Lokasi -->
+        <!-- Inspektorat: Peta Sebaran + Prioritas Temuan & Revisi + Progres per Titik Lokasi -->
         <x-dashboard.location-map :markers="$mapMarkers" />
 
         <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
@@ -183,10 +152,10 @@ new class extends Component {
             @endif
         </div>
 
-        <x-dashboard.location-readiness-table :locations="$locationSummaries" />
+        <x-dashboard.location-progress-cards :locations="$locationSummaries" />
 
     @elseif ($roleName === 'ppk')
-        <!-- PPK: Peta Sebaran + Kesiapan Arsip Unduhan + Ringkasan Kesiapan Dokumen per Lokasi -->
+        <!-- PPK: Peta Sebaran + Kesiapan Arsip Unduhan + Kesiapan Dokumen per Titik Lokasi -->
         <x-dashboard.location-map :markers="$mapMarkers" />
 
         <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
@@ -234,14 +203,14 @@ new class extends Component {
             @endif
         </div>
 
-        <x-dashboard.location-readiness-table
+        <x-dashboard.location-progress-cards
             :locations="$locationSummaries"
-            title="Kesiapan Dokumen &amp; Berita Acara per Lokasi"
-            subtitle="Pantau kelengkapan PDF Berita Acara dan status ACC sebelum mengunduh paket dokumen."
+            title="Kesiapan Dokumen &amp; Progres per Titik Lokasi"
+            subtitle="Pantau kelengkapan item, Berita Acara PDF, dan status ACC tiap lokasi sebelum mengunduh paket dokumen."
         />
 
     @elseif ($roleName === 'administrator')
-        <!-- Administrator: Peta + Kelengkapan Master Data + Aktivitas Sistem + Ringkasan Lokasi -->
+        <!-- Administrator: Peta + Kelengkapan Master Data + Aktivitas Sistem + Progres per Titik Lokasi -->
         <x-dashboard.location-map :markers="$mapMarkers" />
 
         <div class="grid gap-4 lg:grid-cols-2">
@@ -321,7 +290,7 @@ new class extends Component {
             </div>
         </div>
 
-        <x-dashboard.location-readiness-table :locations="$locationSummaries" />
+        <x-dashboard.location-progress-cards :locations="$locationSummaries" />
 
     @elseif ($roleName === 'pengawas')
         <!-- Pengawas: Antrean Pemeriksaan + Status Absensi Hari Ini -->
