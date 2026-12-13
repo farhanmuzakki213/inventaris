@@ -2,9 +2,11 @@
 
 namespace App\Services;
 
+use App\Enums\ActivityAuditAction;
 use App\Enums\ActivityStatus;
 use App\Enums\AssignmentRole;
 use App\Models\Activity;
+use App\Models\ActivityReviewLog;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -41,11 +43,23 @@ class ActivityReviewService
         }
 
         return DB::transaction(function () use ($supervisor, $activity, $trimmedNotes): Activity {
+            $previousStatus = $activity->status;
+
             $activity->update([
                 'status' => ActivityStatus::Approved,
                 'reviewed_by_user_id' => $supervisor->id,
                 'reviewed_at' => now(),
                 'review_notes' => $trimmedNotes !== '' ? $trimmedNotes : null,
+            ]);
+
+            ActivityReviewLog::create([
+                'activity_id' => $activity->id,
+                'actor_user_id' => $supervisor->id,
+                'action' => ActivityAuditAction::Approved,
+                'from_status' => $previousStatus,
+                'to_status' => ActivityStatus::Approved,
+                'notes' => $trimmedNotes !== '' ? $trimmedNotes : 'Kegiatan disetujui (ACC) tanpa catatan tambahan.',
+                'created_at' => now(),
             ]);
 
             return $activity->fresh(['eventLocation.event', 'createdBy', 'reviewedBy']);
@@ -76,11 +90,23 @@ class ActivityReviewService
         }
 
         return DB::transaction(function () use ($supervisor, $activity, $trimmedNotes): Activity {
+            $previousStatus = $activity->status;
+
             $activity->update([
                 'status' => ActivityStatus::NeedsRevision,
                 'reviewed_by_user_id' => $supervisor->id,
                 'reviewed_at' => now(),
                 'review_notes' => $trimmedNotes,
+            ]);
+
+            ActivityReviewLog::create([
+                'activity_id' => $activity->id,
+                'actor_user_id' => $supervisor->id,
+                'action' => ActivityAuditAction::RevisionRequested,
+                'from_status' => $previousStatus,
+                'to_status' => ActivityStatus::NeedsRevision,
+                'notes' => $trimmedNotes,
+                'created_at' => now(),
             ]);
 
             return $activity->fresh(['eventLocation.event', 'createdBy', 'reviewedBy']);

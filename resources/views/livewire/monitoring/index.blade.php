@@ -1,10 +1,16 @@
 <?php
 
+use App\Enums\ArchiveExportStatus;
 use App\Enums\AttendanceSubjectType;
 use App\Models\Activity;
+use App\Models\ArchiveExportJob;
+use App\Models\Event;
+use App\Models\EventLocation;
 use App\Services\ActivityDocumentationService;
+use App\Services\ArchiveExportService;
 use App\Services\MonitoringService;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
 
@@ -27,6 +33,76 @@ new #[Layout('components.layouts.app')] class extends Component {
     public function updatedEventFilter(): void
     {
         $this->locationFilter = '';
+    }
+
+    public function focusLocation(int $locationId): void
+    {
+        $user = Auth::user();
+        abort_unless($user?->can('monitoring.view'), 403);
+
+        $location = EventLocation::findOrFail($locationId);
+        abort_unless($user->hasAccessToEventLocation($location), 403);
+
+        $this->eventFilter = (string) $location->event_id;
+        $this->locationFilter = (string) $location->id;
+        $this->search = '';
+    }
+
+    public function queueLocationArchive(int $locationId, ArchiveExportService $archiveExportService): void
+    {
+        $user = Auth::user();
+        abort_unless($user?->can('monitoring.download'), 403);
+
+        $location = EventLocation::findOrFail($locationId);
+
+        try {
+            $job = $archiveExportService->requestLocationArchive($user, $location, queued: true);
+            $message = $job->status === ArchiveExportStatus::Completed
+                ? "Arsip ZIP titik lokasi {$location->location_code} selesai dibuat dan siap diunduh."
+                : "Permintaan arsip ZIP titik lokasi {$location->location_code} dimasukkan ke antrean.";
+            session()->flash('status', $message);
+        } catch (ValidationException $exception) {
+            $this->setErrorBag($exception->errors());
+        }
+    }
+
+    public function queueEventArchive(int $eventId, ArchiveExportService $archiveExportService): void
+    {
+        $user = Auth::user();
+        abort_unless($user?->can('monitoring.download'), 403);
+
+        $event = Event::findOrFail($eventId);
+
+        try {
+            $job = $archiveExportService->requestEventArchive($user, $event, queued: true);
+            $message = $job->status === ArchiveExportStatus::Completed
+                ? "Arsip ZIP event {$event->code} selesai dibuat dan siap diunduh."
+                : "Permintaan arsip ZIP event {$event->code} dimasukkan ke antrean.";
+            session()->flash('status', $message);
+        } catch (ValidationException $exception) {
+            $this->setErrorBag($exception->errors());
+        }
+    }
+
+    public function processPendingArchiveJob(int $jobId, ArchiveExportService $archiveExportService): void
+    {
+        $user = Auth::user();
+        abort_unless($user?->can('monitoring.download'), 403);
+
+        $job = ArchiveExportJob::findOrFail($jobId);
+        if ($job->event_location_id !== null) {
+            abort_unless($user->hasAccessToEventLocation($job->event_location_id), 403);
+        } else {
+            abort_unless(
+                $user->accessibleEventLocations()->where('event_id', $job->event_id)->exists(),
+                403,
+            );
+        }
+
+        if (in_array($job->status, [ArchiveExportStatus::Pending, ArchiveExportStatus::Failed], true)) {
+            $archiveExportService->buildArchiveFile($job);
+            session()->flash('status', 'Arsip ZIP agregat selesai dikemas dan siap diunduh.');
+        }
     }
 
     public function openActivityDetail(int $activityId): void
@@ -67,6 +143,7 @@ new #[Layout('components.layouts.app')] class extends Component {
                     'eventLocation.items',
                     'createdBy',
                     'reviewedBy',
+                    'auditLogs.actor.roles',
                     'documentations.media',
                     'documentations.imageMedia',
                     'documentations.videoMedia',
@@ -81,11 +158,22 @@ new #[Layout('components.layouts.app')] class extends Component {
             }
         }
 
+        $mapMarkers = $overview['mapMarkers'];
+        $this->dispatch('monitoring-map-updated', markers: $mapMarkers->all());
+
+        $activeEvent = $eventId !== null
+            ? $overview['events']->firstWhere('id', $eventId)
+            : ($overview['events']->count() === 1 ? $overview['events']->first() : null);
+
         return [
             'events' => $overview['events'],
+            'activeEvent' => $activeEvent,
             'filterLocations' => $overview['filterLocations'],
             'locationsData' => $overview['locationsData'],
             'kpis' => $overview['kpis'],
+            'mapMarkers' => $mapMarkers,
+            'recentArchiveJobs' => $overview['recentArchiveJobs'],
+            'recentDownloadLogs' => $overview['recentDownloadLogs'],
             'selectedActivity' => $selectedActivity,
             'selectedSummary' => $selectedSummary,
             'selectedDocsByItemId' => $selectedDocsByItemId,
@@ -94,12 +182,43 @@ new #[Layout('components.layouts.app')] class extends Component {
 }; ?>
 
 <div class="space-y-6" x-data="{ lightboxUrl: null, lightboxTitle: '' }">
-    <div>
-        <flux:heading size="xl">Monitoring &amp; Unduhan Event</flux:heading>
-        <flux:subheading>
-            Pantau progres absensi harian, kelengkapan dokumentasi item (foto, video, GPS), serta Berita Acara &amp; status ACC per titik lokasi event.
-        </flux:subheading>
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+            <flux:heading size="xl">Monitoring &amp; Unduhan Event</flux:heading>
+            <flux:subheading>
+                Pantau sebaran titik lokasi, progres absensi harian, kelengkapan dokumentasi item, serta Berita Acara &amp; status ACC.
+            </flux:subheading>
+        </div>
+
+        @can('monitoring.download')
+            @if ($activeEvent)
+                <div class="flex flex-wrap items-center gap-2">
+                    <flux:button
+                        size="sm"
+                        variant="filled"
+                        icon="clock"
+                        wire:click="queueEventArchive({{ $activeEvent->id }})"
+                    >
+                        Antrekan ZIP Event
+                    </flux:button>
+                    <flux:button
+                        size="sm"
+                        variant="primary"
+                        icon="archive-box-arrow-down"
+                        :href="route('monitoring.download.event-zip', $activeEvent)"
+                    >
+                        Unduh ZIP Event ({{ $activeEvent->code }})
+                    </flux:button>
+                </div>
+            @endif
+        @endcan
     </div>
+
+    @if (session('status'))
+        <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+            {{ session('status') }}
+        </div>
+    @endif
 
     @error('zip')
         <div class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-200">
@@ -149,6 +268,122 @@ new #[Layout('components.layouts.app')] class extends Component {
         <flux:input wire:model.live.debounce.300ms="search" label="Cari Event / Titik Lokasi" placeholder="Kode atau nama lokasi/event..." />
     </div>
 
+    <!-- Peta Sebaran Titik Lokasi Interaktif (Leaflet) -->
+    <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+                <flux:heading size="lg">Peta Sebaran Titik Lokasi Event</flux:heading>
+                <p class="text-xs text-zinc-500 dark:text-zinc-400">
+                    Klik marker titik lokasi untuk melihat ringkasan progres dan memfokuskan daftar di bawah.
+                </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 text-xs">
+                <span class="inline-flex items-center gap-1.5">
+                    <span class="size-2.5 rounded-full bg-emerald-600"></span>
+                    Siap / ACC ({{ $mapMarkers->where('readiness_status', 'ready')->count() }})
+                </span>
+                <span class="inline-flex items-center gap-1.5">
+                    <span class="size-2.5 rounded-full bg-blue-600"></span>
+                    Dalam Progres ({{ $mapMarkers->where('readiness_status', 'in_progress')->count() }})
+                </span>
+                <span class="inline-flex items-center gap-1.5">
+                    <span class="size-2.5 rounded-full bg-rose-600"></span>
+                    Belum Ada Data ({{ $mapMarkers->where('readiness_status', 'empty')->count() }})
+                </span>
+            </div>
+        </div>
+
+        <div
+            wire:ignore
+            x-data="{
+                map: null,
+                layerGroup: null,
+                markers: @js($mapMarkers->all()),
+                initMap() {
+                    if (typeof window.L === 'undefined') {
+                        setTimeout(() => this.initMap(), 50);
+                        return;
+                    }
+                    if (this.map) {
+                        return;
+                    }
+                    this.map = window.L.map(this.$refs.mapContainer, { scrollWheelZoom: false }).setView([0.5071, 101.4478], 11);
+                    window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        attribution: '&copy; OpenStreetMap contributors',
+                        maxZoom: 18,
+                    }).addTo(this.map);
+                    this.layerGroup = window.L.layerGroup().addTo(this.map);
+                    this.renderMarkers();
+                },
+                updateMarkers(nextMarkers) {
+                    this.markers = Array.isArray(nextMarkers) ? nextMarkers : [];
+                    if (this.map) {
+                        this.renderMarkers();
+                    }
+                },
+                renderMarkers() {
+                    if (!this.map || !this.layerGroup) {
+                        return;
+                    }
+                    this.layerGroup.clearLayers();
+                    if (!this.markers.length) {
+                        return;
+                    }
+                    const colors = { ready: '#16a34a', in_progress: '#2563eb', empty: '#dc2626' };
+                    const bounds = [];
+                    this.markers.forEach((m) => {
+                        const marker = window.L.circleMarker([m.latitude, m.longitude], {
+                            radius: 10,
+                            fillColor: colors[m.readiness_status] || '#2563eb',
+                            color: '#ffffff',
+                            weight: 2,
+                            opacity: 1,
+                            fillOpacity: 0.92,
+                        });
+                        const popupEl = document.createElement('div');
+                        popupEl.className = 'space-y-1 text-xs';
+                        popupEl.innerHTML = `
+                            <div class='font-semibold'>${this.escape(m.location_code)} — ${this.escape(m.location_name)}</div>
+                            <div class='text-zinc-600'>${this.escape(m.event_name)}</div>
+                            <div>Status: <strong>${this.escape(m.readiness_label)}</strong></div>
+                            <div>Absensi: ${m.attendances_total} &bull; Kegiatan: ${m.activities_total} (ACC: ${m.approved_activities})</div>
+                        `;
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.textContent = 'Fokus Lokasi';
+                        btn.className = 'mt-1 rounded bg-zinc-900 px-2 py-1 text-[11px] font-semibold text-white';
+                        btn.addEventListener('click', () => $wire.focusLocation(m.id));
+                        popupEl.appendChild(btn);
+                        marker.bindPopup(popupEl);
+                        marker.addTo(this.layerGroup);
+                        bounds.push([m.latitude, m.longitude]);
+                    });
+                    if (bounds.length === 1) {
+                        this.map.setView(bounds[0], 14);
+                    } else if (bounds.length > 1) {
+                        this.map.fitBounds(bounds, { padding: [32, 32] });
+                    }
+                },
+                escape(val) {
+                    const div = document.createElement('div');
+                    div.textContent = val ?? '';
+                    return div.innerHTML;
+                }
+            }"
+            x-init="initMap()"
+            x-on:monitoring-map-updated.window="updateMarkers($event.detail?.markers ?? $event.detail?.[0]?.markers ?? [])"
+            class="relative overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-700"
+        >
+            <div x-ref="mapContainer" class="z-0 h-72 w-full bg-zinc-100 dark:bg-zinc-800"></div>
+        </div>
+
+        @if ($mapMarkers->isEmpty())
+            <p class="text-xs text-zinc-500 dark:text-zinc-400">
+                Belum ada titik lokasi pada filter saat ini yang memiliki koordinat GPS (latitude &amp; longitude).
+            </p>
+        @endif
+    </div>
+
     <!-- Daftar Titik Lokasi -->
     <div class="space-y-6">
         @forelse ($locationsData as $entry)
@@ -175,19 +410,44 @@ new #[Layout('components.layouts.app')] class extends Component {
                         @endif
                     </div>
 
-                    <div class="grid gap-2 text-xs text-zinc-600 dark:text-zinc-300 sm:grid-cols-3">
-                        <div class="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-800/50">
-                            <div class="text-[11px] text-zinc-500">Koordinator</div>
-                            <div class="font-medium">{{ $location->coordinators->pluck('name')->join(', ') ?: '-' }}</div>
+                    <div class="flex flex-col items-start gap-3 lg:items-end">
+                        <div class="grid gap-2 text-xs text-zinc-600 dark:text-zinc-300 sm:grid-cols-3">
+                            <div class="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-800/50">
+                                <div class="text-[11px] text-zinc-500">Koordinator</div>
+                                <div class="font-medium">{{ $location->coordinators->pluck('name')->join(', ') ?: '-' }}</div>
+                            </div>
+                            <div class="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-800/50">
+                                <div class="text-[11px] text-zinc-500">Pengawas</div>
+                                <div class="font-medium">{{ $location->supervisors->pluck('name')->join(', ') ?: '-' }}</div>
+                            </div>
+                            <div class="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-800/50">
+                                <div class="text-[11px] text-zinc-500">Item Wajib / Anggota</div>
+                                <div class="font-medium">{{ $location->items->count() }} Item &bull; {{ $attStats['active_field_members'] }} Anggota</div>
+                            </div>
                         </div>
-                        <div class="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-800/50">
-                            <div class="text-[11px] text-zinc-500">Pengawas</div>
-                            <div class="font-medium">{{ $location->supervisors->pluck('name')->join(', ') ?: '-' }}</div>
-                        </div>
-                        <div class="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-800/50">
-                            <div class="text-[11px] text-zinc-500">Item Wajib / Anggota</div>
-                            <div class="font-medium">{{ $location->items->count() }} Item &bull; {{ $attStats['active_field_members'] }} Anggota</div>
-                        </div>
+
+                        @can('monitoring.download')
+                            @if ($entry['hasDownloadableLocationFiles'])
+                                <div class="flex flex-wrap gap-2">
+                                    <flux:button
+                                        size="sm"
+                                        variant="filled"
+                                        icon="clock"
+                                        wire:click="queueLocationArchive({{ $location->id }})"
+                                    >
+                                        Antrekan ZIP Lokasi
+                                    </flux:button>
+                                    <flux:button
+                                        size="sm"
+                                        variant="primary"
+                                        icon="archive-box-arrow-down"
+                                        :href="route('monitoring.download.location-zip', $location)"
+                                    >
+                                        Unduh ZIP Lokasi
+                                    </flux:button>
+                                </div>
+                            @endif
+                        @endcan
                     </div>
                 </div>
 
@@ -348,6 +608,136 @@ new #[Layout('components.layouts.app')] class extends Component {
         @endforelse
     </div>
 
+    <!-- Panel Antrean & Paket Arsip ZIP Agregat -->
+    <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <flux:heading size="lg">Antrean &amp; Paket Arsip ZIP Agregat</flux:heading>
+                <p class="text-xs text-zinc-500 dark:text-zinc-400">
+                    Daftar arsip ZIP gabungan per Titik Lokasi atau per Event (mencakup foto absensi, Berita Acara PDF, dan media item).
+                </p>
+            </div>
+            <flux:badge size="sm" color="zinc">{{ $recentArchiveJobs->count() }} Arsip</flux:badge>
+        </div>
+
+        @if ($recentArchiveJobs->isEmpty())
+            <div class="rounded-lg border border-dashed border-zinc-300 p-4 text-center text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
+                Belum ada permintaan arsip ZIP agregat.
+            </div>
+        @else
+            <div class="space-y-2">
+                @foreach ($recentArchiveJobs as $archJob)
+                    <div wire:key="arch-job-{{ $archJob->id }}" class="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-xs dark:border-zinc-700 sm:flex-row sm:items-center sm:justify-between">
+                        <div class="space-y-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <flux:badge size="sm" color="zinc">
+                                    {{ $archJob->scope_type === 'location' ? 'ZIP Lokasi' : 'ZIP Event' }}
+                                </flux:badge>
+                                <flux:badge size="sm" :color="$archJob->status->badgeColor()">
+                                    {{ $archJob->status->label() }}
+                                </flux:badge>
+                                <span class="font-semibold text-zinc-900 dark:text-zinc-100">
+                                    {{ $archJob->event?->code }}
+                                    @if ($archJob->eventLocation)
+                                        &bull; {{ $archJob->eventLocation->location_code }} ({{ $archJob->eventLocation->location_name }})
+                                    @endif
+                                </span>
+                            </div>
+                            <div class="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                Diminta oleh {{ $archJob->requestedBy?->name ?? '-' }}
+                                &bull; {{ $archJob->created_at?->timezone('Asia/Jakarta')->format('d M Y H:i') }} WIB
+                                @if ($archJob->file_size_bytes)
+                                    &bull; {{ number_format($archJob->file_size_bytes / 1024, 1) }} KB
+                                @endif
+                            </div>
+                            @if ($archJob->error_message)
+                                <div class="text-[11px] text-rose-600">{{ $archJob->error_message }}</div>
+                            @endif
+                        </div>
+
+                        @can('monitoring.download')
+                            <div class="flex flex-wrap gap-2">
+                                @if (in_array($archJob->status, [ArchiveExportStatus::Pending, ArchiveExportStatus::Failed], true))
+                                    <flux:button size="sm" variant="filled" wire:click="processPendingArchiveJob({{ $archJob->id }})">
+                                        Proses Sekarang
+                                    </flux:button>
+                                @elseif ($archJob->status === ArchiveExportStatus::Completed && $archJob->file_path)
+                                    <flux:button
+                                        size="sm"
+                                        variant="primary"
+                                        icon="archive-box-arrow-down"
+                                        :href="route('monitoring.download.archive-job', $archJob)"
+                                    >
+                                        Unduh ZIP
+                                    </flux:button>
+                                @elseif ($archJob->status === ArchiveExportStatus::Completed)
+                                    <flux:badge size="sm" color="zinc">Kedaluwarsa</flux:badge>
+                                @endif
+                            </div>
+                        @endcan
+                    </div>
+                @endforeach
+            </div>
+        @endif
+    </div>
+
+    <!-- Panel Riwayat Unduhan Bukti (Audit Inspektorat / Pimpinan / PPK) -->
+    <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <flux:heading size="lg">Riwayat Unduhan Bukti Terbaru</flux:heading>
+                <p class="text-xs text-zinc-500 dark:text-zinc-400">
+                    Jejak audit pengunduhan berkas PDF, media item, foto absensi, dan paket arsip ZIP pada titik lokasi terfilter.
+                </p>
+            </div>
+            <flux:badge size="sm" color="zinc">{{ $recentDownloadLogs->count() }} Aktivitas Terbaru</flux:badge>
+        </div>
+
+        @if ($recentDownloadLogs->isEmpty())
+            <div class="rounded-lg border border-dashed border-zinc-300 p-4 text-center text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
+                Belum ada riwayat unduhan bukti tercatat.
+            </div>
+        @else
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-zinc-200 text-xs dark:divide-zinc-700">
+                    <thead>
+                        <tr class="text-left text-zinc-500 dark:text-zinc-400">
+                            <th class="py-2 pr-3 font-medium">Waktu (WIB)</th>
+                            <th class="py-2 pr-3 font-medium">Pengunduh</th>
+                            <th class="py-2 pr-3 font-medium">Titik Lokasi</th>
+                            <th class="py-2 pr-3 font-medium">Jenis</th>
+                            <th class="py-2 font-medium">Nama Berkas</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
+                        @foreach ($recentDownloadLogs as $dlLog)
+                            <tr wire:key="dl-log-{{ $dlLog->id }}">
+                                <td class="whitespace-nowrap py-2 pr-3 text-zinc-600 dark:text-zinc-300">
+                                    {{ $dlLog->created_at?->timezone('Asia/Jakarta')->format('d M Y H:i:s') }}
+                                </td>
+                                <td class="py-2 pr-3">
+                                    <span class="font-medium text-zinc-900 dark:text-zinc-100">{{ $dlLog->user?->name ?? '-' }}</span>
+                                    @if ($dlLog->user && $dlLog->user->roles->isNotEmpty())
+                                        <span class="text-[11px] text-zinc-500">({{ $dlLog->user->roles->pluck('name')->join(', ') }})</span>
+                                    @endif
+                                </td>
+                                <td class="py-2 pr-3 font-mono text-zinc-700 dark:text-zinc-300">
+                                    {{ $dlLog->eventLocation?->location_code ?? '-' }}
+                                </td>
+                                <td class="py-2 pr-3">
+                                    <flux:badge size="sm" color="zinc">{{ $dlLog->download_type }}</flux:badge>
+                                </td>
+                                <td class="py-2 font-mono text-[11px] text-zinc-600 dark:text-zinc-300">
+                                    {{ $dlLog->file_name }}
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+    </div>
+
     <!-- Modal Detail Bukti Kegiatan (Read-Only) -->
     <flux:modal wire:model="showDetailModal" class="max-w-4xl">
         @if ($selectedActivity)
@@ -491,6 +881,8 @@ new #[Layout('components.layouts.app')] class extends Component {
                         </div>
                     @endforeach
                 </div>
+
+                <x-activity-audit-timeline :logs="$selectedActivity->auditLogs" />
 
                 <div class="flex justify-end">
                     <flux:modal.close>

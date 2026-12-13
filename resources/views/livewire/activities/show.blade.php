@@ -257,7 +257,12 @@ new #[Layout('components.layouts.app')] class extends Component {
 
     public function with(ActivityDocumentationService $service): array
     {
-        $activity = $this->activity->fresh(['eventLocation.event', 'createdBy', 'reviewedBy']);
+        $activity = $this->activity->fresh([
+            'eventLocation.event',
+            'createdBy',
+            'reviewedBy',
+            'auditLogs.actor.roles',
+        ]);
         $items = EventLocationItem::query()
             ->where('event_location_id', $activity->event_location_id)
             ->orderBy('sort_order')
@@ -491,6 +496,8 @@ new #[Layout('components.layouts.app')] class extends Component {
             @endforelse
         </div>
     </div>
+
+    <x-activity-audit-timeline :logs="$activityModel->auditLogs" />
 
     <!-- Modal Dokumentasi Per Item -->
     <flux:modal wire:model="showItemModal" class="max-w-2xl">

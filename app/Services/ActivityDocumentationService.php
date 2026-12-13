@@ -2,11 +2,13 @@
 
 namespace App\Services;
 
+use App\Enums\ActivityAuditAction;
 use App\Enums\ActivityStatus;
 use App\Enums\AssignmentRole;
 use App\Enums\DocumentationMediaType;
 use App\Models\Activity;
 use App\Models\ActivityItemDocumentation;
+use App\Models\ActivityReviewLog;
 use App\Models\EventLocation;
 use App\Models\EventLocationItem;
 use App\Models\ItemDocumentationMedia;
@@ -62,14 +64,27 @@ class ActivityDocumentationService
 
         $description = isset($payload['description']) ? trim((string) $payload['description']) : '';
 
-        return Activity::create([
-            'event_location_id' => $locationId,
-            'created_by_user_id' => $actor->id,
-            'title' => $title,
-            'description' => $description !== '' ? $description : null,
-            'activity_date' => $payload['activity_date'] ?: now('Asia/Jakarta')->toDateString(),
-            'status' => ActivityStatus::Draft,
-        ]);
+        return DB::transaction(function () use ($actor, $locationId, $title, $description, $payload): Activity {
+            $activity = Activity::create([
+                'event_location_id' => $locationId,
+                'created_by_user_id' => $actor->id,
+                'title' => $title,
+                'description' => $description !== '' ? $description : null,
+                'activity_date' => $payload['activity_date'] ?: now('Asia/Jakarta')->toDateString(),
+                'status' => ActivityStatus::Draft,
+            ]);
+
+            $this->recordAuditLog(
+                $activity,
+                $actor,
+                ActivityAuditAction::Created,
+                null,
+                ActivityStatus::Draft,
+                "Kegiatan \"{$title}\" dibuat.",
+            );
+
+            return $activity;
+        });
     }
 
     /**
@@ -100,7 +115,7 @@ class ActivityDocumentationService
         $oldPath = $activity->berita_acara_pdf_path;
 
         try {
-            $updated = DB::transaction(function () use ($activity, $pdfFile, &$storedPaths): Activity {
+            $updated = DB::transaction(function () use ($actor, $activity, $pdfFile, &$storedPaths): Activity {
                 $directory = sprintf('event-activities/%d/berita-acara', $activity->id);
                 $stored = $this->storePublicFile($pdfFile, $directory, 'pdf', 'application/pdf');
                 $storedPaths[] = $stored['path'];
@@ -109,6 +124,16 @@ class ActivityDocumentationService
                     'berita_acara_pdf_path' => $stored['path'],
                     'berita_acara_uploaded_at' => now(),
                 ]);
+
+                $this->recordAuditLog(
+                    $activity,
+                    $actor,
+                    ActivityAuditAction::BeritaAcaraUploaded,
+                    $activity->status,
+                    $activity->status,
+                    $pdfFile->getClientOriginalName() ?: 'Berita Acara PDF diunggah.',
+                    ['file_path' => $stored['path']],
+                );
 
                 return $activity->fresh();
             });
@@ -236,6 +261,8 @@ class ActivityDocumentationService
                 $newVideos,
                 $removeMediaIds,
                 $existingDoc,
+                $finalPhotoCount,
+                $finalVideoCount,
                 &$storedPaths,
                 &$pathsToDeleteAfterCommit,
             ): ActivityItemDocumentation {
@@ -294,6 +321,21 @@ class ActivityDocumentationService
                     ]);
                 }
 
+                $this->recordAuditLog(
+                    $activity,
+                    $actor,
+                    ActivityAuditAction::ItemDocumented,
+                    $activity->status,
+                    $activity->status,
+                    "Item {$item->item_code} — {$item->item_name} ({$finalPhotoCount} foto, {$finalVideoCount} video).",
+                    [
+                        'item_id' => $item->id,
+                        'item_code' => $item->item_code,
+                        'photo_count' => $finalPhotoCount,
+                        'video_count' => $finalVideoCount,
+                    ],
+                );
+
                 return $doc->load(['item', 'media']);
             });
 
@@ -351,11 +393,29 @@ class ActivityDocumentationService
             ]);
         }
 
-        $activity->update([
-            'status' => ActivityStatus::Submitted,
-        ]);
+        $previousStatus = $activity->status;
+        $auditAction = $previousStatus === ActivityStatus::NeedsRevision
+            ? ActivityAuditAction::Resubmitted
+            : ActivityAuditAction::Submitted;
 
-        return $activity->fresh();
+        return DB::transaction(function () use ($actor, $activity, $previousStatus, $auditAction): Activity {
+            $activity->update([
+                'status' => ActivityStatus::Submitted,
+            ]);
+
+            $this->recordAuditLog(
+                $activity,
+                $actor,
+                $auditAction,
+                $previousStatus,
+                ActivityStatus::Submitted,
+                $auditAction === ActivityAuditAction::Resubmitted
+                    ? 'Kegiatan diajukan ulang ke Pengawas setelah perbaikan revisi.'
+                    : 'Kegiatan diajukan untuk pemeriksaan Pengawas.',
+            );
+
+            return $activity->fresh();
+        });
     }
 
     /**
@@ -435,5 +495,31 @@ class ActivityDocumentationService
                 'activity' => 'Kegiatan yang sudah diajukan atau disetujui tidak dapat diubah.',
             ]);
         }
+    }
+
+    /**
+     * Append a chronological audit log entry for an activity.
+     *
+     * @param  array<string, mixed>|null  $metadata
+     */
+    protected function recordAuditLog(
+        Activity $activity,
+        User $actor,
+        ActivityAuditAction $action,
+        ?ActivityStatus $fromStatus,
+        ?ActivityStatus $toStatus,
+        ?string $notes = null,
+        ?array $metadata = null,
+    ): void {
+        ActivityReviewLog::create([
+            'activity_id' => $activity->id,
+            'actor_user_id' => $actor->id,
+            'action' => $action,
+            'from_status' => $fromStatus,
+            'to_status' => $toStatus,
+            'notes' => $notes,
+            'metadata' => $metadata,
+            'created_at' => now(),
+        ]);
     }
 }

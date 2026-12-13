@@ -7,9 +7,11 @@ use App\Enums\AttendanceStatus;
 use App\Enums\AttendanceSubjectType;
 use App\Enums\DocumentationMediaType;
 use App\Models\Activity;
+use App\Models\ArchiveExportJob;
 use App\Models\Attendance;
 use App\Models\Event;
 use App\Models\EventLocation;
+use App\Models\MonitoringDownloadLog;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
@@ -187,20 +189,98 @@ class MonitoringService
             $kpis['submitted_activities'] += $activityStats['submitted'];
             $kpis['revision_activities'] += $activityStats['needs_revision'];
 
+            if ($activityStats['total'] > 0 && $activityStats['approved'] === $activityStats['total']) {
+                $readinessStatus = 'ready';
+                $readinessLabel = 'Siap / Seluruh Kegiatan ACC';
+            } elseif ($activityStats['total'] > 0 || $attendanceStats['total'] > 0) {
+                $readinessStatus = 'in_progress';
+                $readinessLabel = 'Dalam Progres';
+            } else {
+                $readinessStatus = 'empty';
+                $readinessLabel = 'Belum Ada Data';
+            }
+
+            $hasDownloadableLocationFiles = $attendanceStats['total'] > 0
+                || $activityRows->contains(fn (array $row): bool => $row['has_downloadable_files']);
+
             return [
                 'location' => $location,
                 'attendanceStats' => $attendanceStats,
                 'attendances' => $locationAttendances,
                 'activityStats' => $activityStats,
                 'activities' => $activityRows,
+                'readinessStatus' => $readinessStatus,
+                'readinessLabel' => $readinessLabel,
+                'hasDownloadableLocationFiles' => $hasDownloadableLocationFiles,
             ];
         });
+
+        $mapMarkers = $locationsData
+            ->filter(fn (array $entry): bool => $entry['location']->latitude !== null && $entry['location']->longitude !== null)
+            ->map(function (array $entry): array {
+                $loc = $entry['location'];
+
+                return [
+                    'id' => $loc->id,
+                    'location_code' => $loc->location_code,
+                    'location_name' => $loc->location_name,
+                    'event_code' => $loc->event?->code ?? '-',
+                    'event_name' => $loc->event?->name ?? '-',
+                    'latitude' => (float) $loc->latitude,
+                    'longitude' => (float) $loc->longitude,
+                    'readiness_status' => $entry['readinessStatus'],
+                    'readiness_label' => $entry['readinessLabel'],
+                    'attendances_total' => $entry['attendanceStats']['total'],
+                    'activities_total' => $entry['activityStats']['total'],
+                    'approved_activities' => $entry['activityStats']['approved'],
+                    'pdf_count' => $entry['activityStats']['pdf_count'],
+                ];
+            })
+            ->values();
+
+        $accessibleEventIds = $locations->pluck('event_id')->unique()->values();
+
+        $recentArchiveJobs = ArchiveExportJob::query()
+            ->with(['requestedBy', 'event', 'eventLocation'])
+            ->whereIn('event_id', $events->pluck('id'))
+            ->when($eventId !== null, fn (Builder $query) => $query->where('event_id', $eventId))
+            ->when($locationId !== null, function (Builder $query) use ($locationId): void {
+                $query->where(function (Builder $subQuery) use ($locationId): void {
+                    $subQuery->where('event_location_id', $locationId)
+                        ->orWhereNull('event_location_id');
+                });
+            })
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->limit(10)
+            ->get();
+
+        $recentDownloadLogs = MonitoringDownloadLog::query()
+            ->with(['user.roles', 'event', 'eventLocation', 'activity'])
+            ->where(function (Builder $query) use ($locationIds, $accessibleEventIds, $locationId): void {
+                $query->whereIn('event_location_id', $locationIds);
+
+                if ($locationId === null && $accessibleEventIds->isNotEmpty()) {
+                    $query->orWhere(function (Builder $eventLogQuery) use ($accessibleEventIds): void {
+                        $eventLogQuery->whereNull('event_location_id')
+                            ->whereIn('event_id', $accessibleEventIds);
+                    });
+                }
+            })
+            ->when($eventId !== null, fn (Builder $query) => $query->where('event_id', $eventId))
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->limit(15)
+            ->get();
 
         return [
             'events' => $events,
             'filterLocations' => $filterLocations,
             'locationsData' => $locationsData,
             'kpis' => $kpis,
+            'mapMarkers' => $mapMarkers,
+            'recentArchiveJobs' => $recentArchiveJobs,
+            'recentDownloadLogs' => $recentDownloadLogs,
         ];
     }
 
@@ -281,18 +361,7 @@ class MonitoringService
         }
 
         try {
-            $zip->addFromString('00-ringkasan-kegiatan.txt', $this->buildSummaryText($activity));
-
-            if ($hasPdf) {
-                $zip->addFile(
-                    $disk->path($activity->berita_acara_pdf_path),
-                    "01-berita-acara/berita-acara-{$locationSlug}-{$activity->id}.pdf",
-                );
-            }
-
-            foreach ($mediaFiles as $file) {
-                $zip->addFile($file['source'], $file['entry']);
-            }
+            $this->appendActivityEntriesToZip($zip, $activity);
         } finally {
             $zip->close();
         }
@@ -301,6 +370,66 @@ class MonitoringService
             'path' => $zipPath,
             'filename' => $downloadFilename,
         ];
+    }
+
+    /**
+     * Append a single activity's summary, Berita Acara PDF, and item media into an open ZipArchive.
+     */
+    public function appendActivityEntriesToZip(ZipArchive $zip, Activity $activity, string $baseFolder = ''): int
+    {
+        $activity->loadMissing([
+            'eventLocation.event',
+            'eventLocation.items',
+            'createdBy',
+            'reviewedBy',
+            'documentations.item',
+            'documentations.media',
+        ]);
+
+        $prefix = $baseFolder !== '' ? rtrim($baseFolder, '/').'/' : '';
+        $disk = Storage::disk('public');
+        $locationSlug = Str::slug($activity->eventLocation?->location_code ?: 'lokasi');
+        $filesAdded = 0;
+
+        $zip->addFromString($prefix.'00-ringkasan-kegiatan.txt', $this->buildSummaryText($activity));
+
+        if (
+            is_string($activity->berita_acara_pdf_path)
+            && $activity->berita_acara_pdf_path !== ''
+            && $disk->exists($activity->berita_acara_pdf_path)
+        ) {
+            $zip->addFile(
+                $disk->path($activity->berita_acara_pdf_path),
+                "{$prefix}01-berita-acara/berita-acara-{$locationSlug}-{$activity->id}.pdf",
+            );
+            $filesAdded++;
+        }
+
+        foreach ($activity->documentations as $doc) {
+            $itemCode = Str::slug($doc->item?->item_code ?: 'item-'.$doc->event_location_item_id);
+            $itemName = Str::slug($doc->item?->item_name ?: 'dokumentasi');
+            $folderName = "{$prefix}02-dokumentasi-item/{$itemCode}-{$itemName}";
+
+            $imgIndex = 1;
+            $vidIndex = 1;
+
+            foreach ($doc->media as $media) {
+                if (! $disk->exists($media->file_path)) {
+                    continue;
+                }
+
+                $ext = pathinfo($media->file_path, PATHINFO_EXTENSION)
+                    ?: ($media->media_type === DocumentationMediaType::Video ? 'mp4' : 'jpg');
+                $mediaPrefix = $media->media_type === DocumentationMediaType::Video
+                    ? 'video-'.$vidIndex++
+                    : 'foto-'.$imgIndex++;
+
+                $zip->addFile($disk->path($media->file_path), "{$folderName}/{$mediaPrefix}.{$ext}");
+                $filesAdded++;
+            }
+        }
+
+        return $filesAdded;
     }
 
     protected function buildSummaryText(Activity $activity): string

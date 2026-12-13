@@ -55,4 +55,11 @@ class Activity extends Model
     {
         return $this->hasMany(ActivityItemDocumentation::class);
     }
+
+    public function auditLogs(): HasMany
+    {
+        return $this->hasMany(ActivityReviewLog::class)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
+    }
 }

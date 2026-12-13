@@ -1,0 +1,264 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\ArchiveExportStatus;
+use App\Enums\AssignmentRole;
+use App\Enums\AttendanceStatus;
+use App\Enums\AttendanceSubjectType;
+use App\Jobs\GenerateAggregateArchiveJob;
+use App\Models\ArchiveExportJob;
+use App\Models\Event;
+use App\Models\MonitoringDownloadLog;
+use App\Models\User;
+use App\Services\ActivityDocumentationService;
+use App\Services\ActivityReviewService;
+use App\Services\AttendanceService;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Volt\Volt;
+use Tests\TestCase;
+use ZipArchive;
+
+class MonitoringMapAndAggregateArchiveTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(DatabaseSeeder::class);
+    }
+
+    public function test_monitoring_map_markers_reflect_location_readiness_and_focus_action(): void
+    {
+        Storage::fake('public');
+
+        $event = Event::where('code', 'EV-CPNS-2026')->firstOrFail();
+        $pku1 = $event->locations()->where('location_code', 'PKU-01')->firstOrFail();
+        $pku2 = $event->locations()->where('location_code', 'PKU-02')->firstOrFail();
+
+        $koordinator = User::where('email', 'koordinator@event.test')->firstOrFail();
+        $pengawas = User::where('email', 'pengawas@event.test')->firstOrFail();
+        $pimpinan = User::where('email', 'pimpinan@event.test')->firstOrFail();
+
+        // PKU-01 becomes ready (1 approved activity); PKU-02 remains empty
+        $docService = app(ActivityDocumentationService::class);
+        $activity = $docService->createActivity($koordinator, [
+            'event_location_id' => $pku1->id,
+            'title' => 'Kegiatan Peta Ready',
+            'activity_date' => '2026-12-13',
+        ]);
+        $docService->uploadBeritaAcaraPdf(
+            $koordinator,
+            $activity,
+            UploadedFile::fake()->create('ba.pdf', 200, 'application/pdf'),
+        );
+        foreach ($pku1->items()->get() as $index => $item) {
+            $docService->saveItemDocumentation($koordinator, $activity->fresh(), $item, [
+                'photos' => [UploadedFile::fake()->image("p-{$index}.jpg")],
+                'videos' => [UploadedFile::fake()->create("v-{$index}.mp4", 400, 'video/mp4')],
+                'latitude' => '0.50706770',
+                'longitude' => '101.44777930',
+            ]);
+        }
+        $activity = $docService->submitActivity($koordinator, $activity->fresh());
+        app(ActivityReviewService::class)->approveActivity($pengawas, $activity, 'OK');
+
+        $this->actingAs($pimpinan);
+
+        $component = Volt::test('monitoring.index')
+            ->assertSee('Peta Sebaran Titik Lokasi Event')
+            ->assertSee('Siap / ACC (1)')
+            ->assertSee('Belum Ada Data (1)')
+            ->assertDispatched('monitoring-map-updated');
+
+        $markers = $component->viewData('mapMarkers')->keyBy('location_code');
+        $this->assertSame('ready', $markers['PKU-01']['readiness_status']);
+        $this->assertSame('empty', $markers['PKU-02']['readiness_status']);
+
+        $component->call('focusLocation', $pku2->id)
+            ->assertSet('locationFilter', (string) $pku2->id)
+            ->assertDontSee('Kegiatan Peta Ready');
+    }
+
+    public function test_aggregate_location_and_event_zip_downloads_and_queue_flow_work(): void
+    {
+        Storage::fake('public');
+
+        $event = Event::where('code', 'EV-CPNS-2026')->firstOrFail();
+        $pku1 = $event->locations()->where('location_code', 'PKU-01')->firstOrFail();
+        $pku2 = $event->locations()->where('location_code', 'PKU-02')->firstOrFail();
+
+        $koordinator1 = User::where('email', 'koordinator@event.test')->firstOrFail();
+        $koordinator2 = User::factory()->create(['is_active' => true]);
+        $koordinator2->assignRole('koordinator');
+        $pku2->assignments()->create([
+            'user_id' => $koordinator2->id,
+            'assignment_role' => AssignmentRole::Coordinator->value,
+        ]);
+
+        $ppk = User::where('email', 'ppk@event.test')->firstOrFail();
+
+        // Populate PKU-01 attendance + activity
+        app(AttendanceService::class)->record($koordinator1, [
+            'event_location_id' => $pku1->id,
+            'attendance_date' => '2026-12-13',
+            'subject_type' => AttendanceSubjectType::User->value,
+            'status' => AttendanceStatus::Present->value,
+            'photo' => UploadedFile::fake()->image('absen-pku1.jpg'),
+            'latitude' => '0.50706770',
+            'longitude' => '101.44777930',
+        ]);
+
+        $docService = app(ActivityDocumentationService::class);
+        $act1 = $docService->createActivity($koordinator1, [
+            'event_location_id' => $pku1->id,
+            'title' => 'Sesi Pagi PKU 1',
+            'activity_date' => '2026-12-13',
+        ]);
+        $docService->uploadBeritaAcaraPdf(
+            $koordinator1,
+            $act1,
+            UploadedFile::fake()->create('ba1.pdf', 200, 'application/pdf'),
+        );
+        foreach ($pku1->items()->get() as $index => $item) {
+            $docService->saveItemDocumentation($koordinator1, $act1->fresh(), $item, [
+                'photos' => [UploadedFile::fake()->image("p1-{$index}.jpg")],
+                'videos' => [UploadedFile::fake()->create("v1-{$index}.mp4", 400, 'video/mp4')],
+                'latitude' => '0.50706770',
+                'longitude' => '101.44777930',
+            ]);
+        }
+
+        // Populate PKU-02 attendance
+        app(AttendanceService::class)->record($koordinator2, [
+            'event_location_id' => $pku2->id,
+            'attendance_date' => '2026-12-13',
+            'subject_type' => AttendanceSubjectType::User->value,
+            'status' => AttendanceStatus::Present->value,
+            'photo' => UploadedFile::fake()->image('absen-pku2.jpg'),
+            'latitude' => '0.46489120',
+            'longitude' => '101.38495010',
+        ]);
+
+        $this->actingAs($ppk);
+
+        // 1. Direct location ZIP download
+        $locResp = $this->get(route('monitoring.download.location-zip', $pku1));
+        $locResp->assertOk();
+        $locZipPath = $locResp->baseResponse->getFile()->getPathname();
+
+        $locZip = new ZipArchive;
+        $this->assertTrue($locZip->open($locZipPath) === true);
+        $this->assertNotFalse($locZip->locateName('00-ringkasan-arsip.txt'));
+        $this->assertGreaterThanOrEqual(8, $locZip->numFiles);
+        $locZip->close();
+        @unlink($locZipPath);
+
+        // 2. Direct event ZIP download (contains both PKU-01 and PKU-02 folders)
+        $eventResp = $this->get(route('monitoring.download.event-zip', $event));
+        $eventResp->assertOk();
+        $eventZipPath = $eventResp->baseResponse->getFile()->getPathname();
+
+        $eventZip = new ZipArchive;
+        $this->assertTrue($eventZip->open($eventZipPath) === true);
+        $entryNames = [];
+        for ($i = 0; $i < $eventZip->numFiles; $i++) {
+            $entryNames[] = $eventZip->getNameIndex($i);
+        }
+        $eventZip->close();
+        @unlink($eventZipPath);
+
+        $this->assertTrue(collect($entryNames)->contains(fn (string $n): bool => str_starts_with($n, 'pku-01-')));
+        $this->assertTrue(collect($entryNames)->contains(fn (string $n): bool => str_starts_with($n, 'pku-02-')));
+
+        // Check download logs recorded location_zip and event_zip and appear in monitoring overview
+        $this->assertSame(
+            ['location_zip', 'event_zip'],
+            MonitoringDownloadLog::orderBy('id')->pluck('download_type')->all(),
+        );
+
+        Volt::test('monitoring.index')
+            ->assertSee('location_zip')
+            ->assertSee('event_zip');
+
+        // 3. Queued event archive job flow
+        Queue::fake();
+        Volt::test('monitoring.index')
+            ->call('queueEventArchive', $event->id)
+            ->assertHasNoErrors();
+
+        Queue::assertPushed(GenerateAggregateArchiveJob::class);
+
+        $pendingJob = ArchiveExportJob::where('status', ArchiveExportStatus::Pending)->latest('id')->firstOrFail();
+
+        Volt::test('monitoring.index')
+            ->call('processPendingArchiveJob', $pendingJob->id)
+            ->assertHasNoErrors();
+
+        $pendingJob->refresh();
+        $this->assertSame(ArchiveExportStatus::Completed, $pendingJob->status);
+        $this->assertNotNull($pendingJob->file_path);
+
+        $jobResp = $this->get(route('monitoring.download.archive-job', $pendingJob));
+        $jobResp->assertOk();
+        @unlink($jobResp->baseResponse->getFile()->getPathname());
+
+        // 4. Unauthorized role rejected
+        $this->actingAs($koordinator1);
+        $this->get(route('monitoring.download.location-zip', $pku1))->assertForbidden();
+        $this->get(route('monitoring.download.event-zip', $event))->assertForbidden();
+        $this->get(route('monitoring.download.archive-job', $pendingJob))->assertForbidden();
+    }
+
+    public function test_in_progress_map_status_and_expired_archive_cleanup(): void
+    {
+        Storage::fake('public');
+
+        $event = Event::where('code', 'EV-CPNS-2026')->firstOrFail();
+        $pku1 = $event->locations()->where('location_code', 'PKU-01')->firstOrFail();
+        $koordinator = User::where('email', 'koordinator@event.test')->firstOrFail();
+        $inspektorat = User::where('email', 'inspektorat@event.test')->firstOrFail();
+
+        app(AttendanceService::class)->record($koordinator, [
+            'event_location_id' => $pku1->id,
+            'attendance_date' => '2026-12-13',
+            'subject_type' => AttendanceSubjectType::User->value,
+            'status' => AttendanceStatus::Present->value,
+            'photo' => UploadedFile::fake()->image('absen-progress.jpg'),
+            'latitude' => '0.50706770',
+            'longitude' => '101.44777930',
+        ]);
+
+        $this->actingAs($inspektorat);
+
+        $component = Volt::test('monitoring.index')
+            ->assertSee('Dalam Progres (1)');
+
+        $markers = $component->viewData('mapMarkers')->keyBy('location_code');
+        $this->assertSame('in_progress', $markers['PKU-01']['readiness_status']);
+        $this->assertSame('empty', $markers['PKU-02']['readiness_status']);
+
+        $job = app(\App\Services\ArchiveExportService::class)->requestLocationArchive($inspektorat, $pku1, queued: false);
+        $fullPath = storage_path('app/private/'.$job->file_path);
+        $this->assertFileExists($fullPath);
+
+        // Mark completed_at as older than 24 hours and run cleanup command
+        $job->forceFill(['completed_at' => now()->subHours(30)])->save();
+
+        $this->artisan('archives:cleanup', ['--hours' => 24])
+            ->assertExitCode(0);
+
+        $job->refresh();
+        $this->assertNull($job->file_path);
+        $this->assertFileDoesNotExist($fullPath);
+
+        Volt::test('monitoring.index')
+            ->assertSee('Kedaluwarsa');
+    }
+}

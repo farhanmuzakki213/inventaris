@@ -71,7 +71,12 @@ new #[Layout('components.layouts.app')] class extends Component {
 
     public function with(ActivityDocumentationService $documentationService): array
     {
-        $activity = $this->activity->fresh(['eventLocation.event', 'createdBy', 'reviewedBy']);
+        $activity = $this->activity->fresh([
+            'eventLocation.event',
+            'createdBy',
+            'reviewedBy',
+            'auditLogs.actor.roles',
+        ]);
 
         $items = EventLocationItem::query()
             ->where('event_location_id', $activity->event_location_id)
@@ -432,6 +437,8 @@ new #[Layout('components.layouts.app')] class extends Component {
             </div>
         @endif
     </div>
+
+    <x-activity-audit-timeline :logs="$activityModel->auditLogs" title="Riwayat Pemeriksaan &amp; Aktivitas (Audit Log)" />
 
     <!-- Lightbox Modal Foto -->
     <div

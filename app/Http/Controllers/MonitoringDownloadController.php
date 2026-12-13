@@ -2,10 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\ArchiveExportStatus;
 use App\Enums\AttendanceSubjectType;
 use App\Models\Activity;
+use App\Models\ArchiveExportJob;
 use App\Models\Attendance;
+use App\Models\Event;
+use App\Models\EventLocation;
 use App\Models\ItemDocumentationMedia;
+use App\Models\MonitoringDownloadLog;
+use App\Services\ArchiveExportService;
 use App\Services\MonitoringService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -34,6 +40,15 @@ class MonitoringDownloadController extends Controller
         $locationSlug = Str::slug($activity->eventLocation?->location_code ?: 'lokasi');
         $filename = "berita-acara-{$locationSlug}-{$activity->id}.pdf";
 
+        $this->recordDownloadLog(
+            $request,
+            'berita_acara_pdf',
+            $filename,
+            $activity->eventLocation?->event_id,
+            $activity->event_location_id,
+            $activity->id,
+        );
+
         return response()->download(
             $disk->path($activity->berita_acara_pdf_path),
             $filename,
@@ -56,6 +71,15 @@ class MonitoringDownloadController extends Controller
         $itemSlug = Str::slug($media->documentation?->item?->item_code ?: 'item');
         $ext = pathinfo($media->file_path, PATHINFO_EXTENSION) ?: 'bin';
         $filename = "{$itemSlug}-{$media->media_type->value}-{$media->id}.{$ext}";
+
+        $this->recordDownloadLog(
+            $request,
+            'item_media',
+            $filename,
+            $activity->eventLocation?->event_id,
+            $activity->event_location_id,
+            $activity->id,
+        );
 
         return response()->download($disk->path($media->file_path), $filename);
     }
@@ -84,6 +108,15 @@ class MonitoringDownloadController extends Controller
             $ext,
         );
 
+        $this->recordDownloadLog(
+            $request,
+            'attendance_photo',
+            $filename,
+            $attendance->eventLocation?->event_id,
+            $attendance->event_location_id,
+            null,
+        );
+
         return response()->download($disk->path($attendance->photo_path), $filename);
     }
 
@@ -104,8 +137,119 @@ class MonitoringDownloadController extends Controller
                 ->withErrors($exception->errors());
         }
 
+        $activity->loadMissing('eventLocation');
+        $this->recordDownloadLog(
+            $request,
+            'activity_zip',
+            $archive['filename'],
+            $activity->eventLocation?->event_id,
+            $activity->event_location_id,
+            $activity->id,
+        );
+
         return response()
             ->download($archive['path'], $archive['filename'], ['Content-Type' => 'application/zip'])
             ->deleteFileAfterSend(true);
+    }
+
+    public function locationZip(
+        Request $request,
+        EventLocation $location,
+        ArchiveExportService $archiveExportService,
+    ): BinaryFileResponse|RedirectResponse {
+        $user = $request->user();
+        abort_unless($user?->can('monitoring.download'), 403);
+        abort_unless($user->hasAccessToEventLocation($location), 403);
+
+        try {
+            $jobRecord = $archiveExportService->requestLocationArchive($user, $location, queued: false);
+        } catch (ValidationException $exception) {
+            return redirect()
+                ->route('monitoring.index')
+                ->withErrors($exception->errors());
+        }
+
+        return $this->serveArchiveJobDownload($request, $jobRecord);
+    }
+
+    public function eventZip(
+        Request $request,
+        Event $event,
+        ArchiveExportService $archiveExportService,
+    ): BinaryFileResponse|RedirectResponse {
+        $user = $request->user();
+        abort_unless($user?->can('monitoring.download'), 403);
+
+        try {
+            $jobRecord = $archiveExportService->requestEventArchive($user, $event, queued: false);
+        } catch (ValidationException $exception) {
+            return redirect()
+                ->route('monitoring.index')
+                ->withErrors($exception->errors());
+        }
+
+        return $this->serveArchiveJobDownload($request, $jobRecord);
+    }
+
+    public function archiveJob(Request $request, ArchiveExportJob $archiveExportJob): BinaryFileResponse
+    {
+        $user = $request->user();
+        abort_unless($user?->can('monitoring.download'), 403);
+
+        if ($archiveExportJob->event_location_id !== null) {
+            abort_unless($user->hasAccessToEventLocation($archiveExportJob->event_location_id), 403);
+        } else {
+            abort_unless(
+                $user->accessibleEventLocations()->where('event_id', $archiveExportJob->event_id)->exists(),
+                403,
+            );
+        }
+
+        abort_unless($archiveExportJob->status === ArchiveExportStatus::Completed, 404);
+
+        return $this->serveArchiveJobDownload($request, $archiveExportJob);
+    }
+
+    protected function serveArchiveJobDownload(Request $request, ArchiveExportJob $jobRecord): BinaryFileResponse
+    {
+        $fullPath = is_string($jobRecord->file_path) && $jobRecord->file_path !== ''
+            ? storage_path('app/private/'.$jobRecord->file_path)
+            : '';
+
+        abort_unless($fullPath !== '' && is_file($fullPath), 404);
+
+        $downloadType = $jobRecord->scope_type === 'location' ? 'location_zip' : 'event_zip';
+        $filename = $jobRecord->file_name ?: basename($fullPath);
+
+        $this->recordDownloadLog(
+            $request,
+            $downloadType,
+            $filename,
+            $jobRecord->event_id,
+            $jobRecord->event_location_id,
+            null,
+        );
+
+        return response()->download($fullPath, $filename, ['Content-Type' => 'application/zip']);
+    }
+
+    protected function recordDownloadLog(
+        Request $request,
+        string $downloadType,
+        string $fileName,
+        ?int $eventId,
+        ?int $eventLocationId,
+        ?int $activityId,
+    ): void {
+        MonitoringDownloadLog::create([
+            'user_id' => $request->user()?->id,
+            'event_id' => $eventId,
+            'event_location_id' => $eventLocationId,
+            'activity_id' => $activityId,
+            'download_type' => $downloadType,
+            'file_name' => $fileName,
+            'ip_address' => $request->ip(),
+            'created_at' => now(),
+        ]);
     }
 }
