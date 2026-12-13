@@ -42,10 +42,14 @@ class RbacSetupTest extends TestCase
 
         foreach ([$pimpinan, $inspektorat, $ppk] as $monitorUser) {
             $this->assertTrue($monitorUser->is_active);
+            $this->assertTrue($monitorUser->can('attendances.view'));
+            $this->assertTrue($monitorUser->can('activities.view'));
             $this->assertTrue($monitorUser->can('monitoring.view'));
             $this->assertTrue($monitorUser->can('monitoring.download'));
             $this->assertFalse($monitorUser->can('events.manage'));
+            $this->assertFalse($monitorUser->can('attendances.create'));
             $this->assertFalse($monitorUser->can('activities.create'));
+            $this->assertFalse($monitorUser->can('activities.submit'));
             $this->assertFalse($monitorUser->can('activities.review'));
         }
 

@@ -247,6 +247,8 @@ new #[Layout('components.layouts.app')] class extends Component {
 
     public function submitForReview(ActivityDocumentationService $service): void
     {
+        abort_unless($this->canEditActivity() && Auth::user()?->can('activities.submit'), 403);
+
         try {
             $this->activity = $service->submitActivity(Auth::user(), $this->activity);
             session()->flash('status', 'Kegiatan berhasil diajukan untuk pemeriksaan Pengawas.');
@@ -510,8 +512,9 @@ new #[Layout('components.layouts.app')] class extends Component {
         <x-activity-audit-timeline :logs="$activityModel->auditLogs" />
     @endif
 
-    <!-- Modal Dokumentasi Per Item -->
-    <flux:modal wire:model="showItemModal" class="max-w-2xl">
+    @if ($canEdit)
+        <!-- Modal Dokumentasi Per Item -->
+        <flux:modal wire:model="showItemModal" class="max-w-2xl">
         <form wire:submit="saveItemDocumentation" class="space-y-5">
             <div>
                 <flux:heading size="lg">Dokumentasi Item</flux:heading>
@@ -624,4 +627,5 @@ new #[Layout('components.layouts.app')] class extends Component {
             </div>
         </form>
     </flux:modal>
+    @endif
 </div>

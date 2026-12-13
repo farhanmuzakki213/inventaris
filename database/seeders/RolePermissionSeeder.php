@@ -49,14 +49,20 @@ class RolePermissionSeeder extends Seeder
                 'monitoring.download',
             ],
             'pimpinan-bkn' => [
+                'attendances.view',
+                'activities.view',
                 'monitoring.view',
                 'monitoring.download',
             ],
             'inspektorat' => [
+                'attendances.view',
+                'activities.view',
                 'monitoring.view',
                 'monitoring.download',
             ],
             'ppk' => [
+                'attendances.view',
+                'activities.view',
                 'monitoring.view',
                 'monitoring.download',
             ],

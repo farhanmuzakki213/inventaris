@@ -232,7 +232,11 @@ new #[Layout('components.layouts.app')] class extends Component {
                             </td>
                             <td class="px-4 py-3 text-right">
                                 <flux:button size="sm" variant="filled" icon="folder-open" :href="route('activities.show', $activity)" wire:navigate>
-                                    Kelola / Detail
+                                    @can('activities.create')
+                                        Kelola / Detail
+                                    @else
+                                        Lihat Detail
+                                    @endcan
                                 </flux:button>
                             </td>
                         </tr>
