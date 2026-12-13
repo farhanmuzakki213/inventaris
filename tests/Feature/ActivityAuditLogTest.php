@@ -226,18 +226,18 @@ class ActivityAuditLogTest extends TestCase
             MonitoringDownloadLog::orderBy('id')->pluck('download_type')->all(),
         );
 
-        // Non-admin monitoring roles cannot see download history
+        // Non-admin monitoring roles cannot see download history even via ?tab=downloads
         foreach ([$inspektorat, $ppk] as $nonAdmin) {
             $this->actingAs($nonAdmin)
-                ->get(route('monitoring.index'))
+                ->get(route('monitoring.index', ['tab' => 'downloads']))
                 ->assertOk()
                 ->assertDontSee('Riwayat Unduhan Bukti Terbaru')
                 ->assertDontSee("berita-acara-pku-01-{$activity->id}.pdf");
         }
 
-        // Administrator sees full download history
+        // Administrator sees full download history on the downloads tab
         $this->actingAs($admin)
-            ->get(route('monitoring.index'))
+            ->get(route('monitoring.index', ['tab' => 'downloads']))
             ->assertOk()
             ->assertSee('Riwayat Unduhan Bukti Terbaru')
             ->assertSee("berita-acara-pku-01-{$activity->id}.pdf")

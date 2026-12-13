@@ -222,6 +222,7 @@ class MonitoringService
 
                 return [
                     'id' => $loc->id,
+                    'event_id' => $loc->event_id,
                     'location_code' => $loc->location_code,
                     'location_name' => $loc->location_name,
                     'event_code' => $loc->event?->code ?? '-',

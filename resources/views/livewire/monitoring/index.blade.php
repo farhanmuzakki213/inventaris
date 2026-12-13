@@ -12,12 +12,18 @@ use App\Services\MonitoringService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Url;
 use Livewire\Volt\Component;
 
 new #[Layout('components.layouts.app')] class extends Component {
+    #[Url(as: 'event')]
     public string $eventFilter = '';
 
+    #[Url(as: 'location')]
     public string $locationFilter = '';
+
+    #[Url(as: 'tab')]
+    public string $activeTab = 'locations';
 
     public string $search = '';
 
@@ -28,6 +34,10 @@ new #[Layout('components.layouts.app')] class extends Component {
     public function mount(): void
     {
         abort_unless(Auth::user()?->can('monitoring.view'), 403);
+
+        if (! Auth::user()?->hasRole('administrator') && $this->activeTab === 'downloads') {
+            $this->activeTab = 'locations';
+        }
     }
 
     public function updatedEventFilter(): void
@@ -35,17 +45,21 @@ new #[Layout('components.layouts.app')] class extends Component {
         $this->locationFilter = '';
     }
 
-    public function focusLocation(int $locationId): void
+    public function resetFilters(): void
     {
-        $user = Auth::user();
-        abort_unless($user?->can('monitoring.view'), 403);
-
-        $location = EventLocation::findOrFail($locationId);
-        abort_unless($user->hasAccessToEventLocation($location), 403);
-
-        $this->eventFilter = (string) $location->event_id;
-        $this->locationFilter = (string) $location->id;
+        $this->eventFilter = '';
+        $this->locationFilter = '';
         $this->search = '';
+    }
+
+    public function setTab(string $tab): void
+    {
+        $allowed = ['locations', 'archives'];
+        if (Auth::user()?->hasRole('administrator')) {
+            $allowed[] = 'downloads';
+        }
+
+        $this->activeTab = in_array($tab, $allowed, true) ? $tab : 'locations';
     }
 
     public function queueLocationArchive(int $locationId, ArchiveExportService $archiveExportService): void
@@ -58,8 +72,8 @@ new #[Layout('components.layouts.app')] class extends Component {
         try {
             $job = $archiveExportService->requestLocationArchive($user, $location, queued: true);
             $message = $job->status === ArchiveExportStatus::Completed
-                ? "Arsip ZIP titik lokasi {$location->location_code} selesai dibuat dan siap diunduh."
-                : "Permintaan arsip ZIP titik lokasi {$location->location_code} dimasukkan ke antrean.";
+                ? "Arsip ZIP titik lokasi {$location->location_code} selesai dibuat dan siap diunduh pada tab Paket Arsip ZIP."
+                : "Permintaan arsip ZIP titik lokasi {$location->location_code} dimasukkan ke antrean (lihat tab Paket Arsip ZIP).";
             session()->flash('status', $message);
         } catch (ValidationException $exception) {
             $this->setErrorBag($exception->errors());
@@ -76,8 +90,8 @@ new #[Layout('components.layouts.app')] class extends Component {
         try {
             $job = $archiveExportService->requestEventArchive($user, $event, queued: true);
             $message = $job->status === ArchiveExportStatus::Completed
-                ? "Arsip ZIP event {$event->code} selesai dibuat dan siap diunduh."
-                : "Permintaan arsip ZIP event {$event->code} dimasukkan ke antrean.";
+                ? "Arsip ZIP event {$event->code} selesai dibuat dan siap diunduh pada tab Paket Arsip ZIP."
+                : "Permintaan arsip ZIP event {$event->code} dimasukkan ke antrean (lihat tab Paket Arsip ZIP).";
             session()->flash('status', $message);
         } catch (ValidationException $exception) {
             $this->setErrorBag($exception->errors());
@@ -126,6 +140,10 @@ new #[Layout('components.layouts.app')] class extends Component {
         $eventId = $this->eventFilter !== '' ? (int) $this->eventFilter : null;
         $locationId = $this->locationFilter !== '' ? (int) $this->locationFilter : null;
 
+        if (! $canViewAdminAuditLogs && $this->activeTab === 'downloads') {
+            $this->activeTab = 'locations';
+        }
+
         $overview = $monitoringService->buildMonitoringOverview(
             $user,
             $eventId,
@@ -164,9 +182,6 @@ new #[Layout('components.layouts.app')] class extends Component {
             }
         }
 
-        $mapMarkers = $overview['mapMarkers'];
-        $this->dispatch('monitoring-map-updated', markers: $mapMarkers->all());
-
         $activeEvent = $eventId !== null
             ? $overview['events']->firstWhere('id', $eventId)
             : ($overview['events']->count() === 1 ? $overview['events']->first() : null);
@@ -176,8 +191,6 @@ new #[Layout('components.layouts.app')] class extends Component {
             'activeEvent' => $activeEvent,
             'filterLocations' => $overview['filterLocations'],
             'locationsData' => $overview['locationsData'],
-            'kpis' => $overview['kpis'],
-            'mapMarkers' => $mapMarkers,
             'recentArchiveJobs' => $overview['recentArchiveJobs'],
             'recentDownloadLogs' => $overview['recentDownloadLogs'],
             'canViewAdminAuditLogs' => $canViewAdminAuditLogs,
@@ -188,18 +201,32 @@ new #[Layout('components.layouts.app')] class extends Component {
     }
 }; ?>
 
-<div class="space-y-6" x-data="{ lightboxUrl: null, lightboxTitle: '' }">
+@php
+    $readinessBadgeColors = [
+        'ready' => 'green',
+        'in_progress' => 'blue',
+        'empty' => 'zinc',
+    ];
+    $hasActiveFilter = $eventFilter !== '' || $locationFilter !== '' || trim($search) !== '';
+@endphp
+
+<div class="space-y-5" x-data="{ lightboxUrl: null, lightboxTitle: '' }">
+    <!-- Header Ringkas -->
     <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-            <flux:heading size="xl">Monitoring &amp; Unduhan Event</flux:heading>
+            <flux:heading size="xl">Monitoring &amp; Unduhan Detail</flux:heading>
             <flux:subheading>
-                Pantau sebaran titik lokasi, progres absensi harian, kelengkapan dokumentasi item, serta Berita Acara &amp; status ACC.
+                Rincian dokumentasi kegiatan, absensi per lokasi, serta pengunduhan berkas PDF, media, dan arsip ZIP.
             </flux:subheading>
         </div>
 
-        @can('monitoring.download')
-            @if ($activeEvent)
-                <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+            <flux:button size="sm" variant="filled" icon="home" :href="route('dashboard')" wire:navigate>
+                Ringkasan &amp; Peta
+            </flux:button>
+
+            @can('monitoring.download')
+                @if ($activeEvent)
                     <flux:button
                         size="sm"
                         variant="filled"
@@ -216,9 +243,9 @@ new #[Layout('components.layouts.app')] class extends Component {
                     >
                         Unduh ZIP Event ({{ $activeEvent->code }})
                     </flux:button>
-                </div>
-            @endif
-        @endcan
+                @endif
+            @endcan
+        </div>
     </div>
 
     @if (session('status'))
@@ -233,216 +260,108 @@ new #[Layout('components.layouts.app')] class extends Component {
         </div>
     @enderror
 
-    <!-- KPI Ringkasan -->
-    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div class="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900">
-            <div class="text-xs font-medium text-zinc-500 dark:text-zinc-400">Titik Lokasi Event</div>
-            <div class="mt-1 text-2xl font-bold text-zinc-900 dark:text-zinc-100">{{ $kpis['total_locations'] }}</div>
+    <!-- Filter & Tab Navigasi -->
+    <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900">
+        <div class="grid gap-3 sm:grid-cols-3">
+            <flux:select wire:model.live="eventFilter" label="Filter Event">
+                <option value="">Semua Event ({{ $events->count() }})</option>
+                @foreach ($events as $event)
+                    <option value="{{ $event->id }}">{{ $event->code }} — {{ $event->name }}</option>
+                @endforeach
+            </flux:select>
+
+            <flux:select wire:model.live="locationFilter" label="Filter Titik Lokasi">
+                <option value="">Semua Titik Lokasi ({{ $filterLocations->count() }})</option>
+                @foreach ($filterLocations as $loc)
+                    <option value="{{ $loc->id }}">{{ $loc->location_code }} — {{ $loc->location_name }}</option>
+                @endforeach
+            </flux:select>
+
+            <flux:input wire:model.live.debounce.300ms="search" label="Cari Event / Titik Lokasi" placeholder="Kode atau nama lokasi/event..." />
         </div>
-        <div class="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900">
-            <div class="text-xs font-medium text-zinc-500 dark:text-zinc-400">Total Entri Absensi</div>
-            <div class="mt-1 text-2xl font-bold text-zinc-900 dark:text-zinc-100">{{ $kpis['total_attendances'] }}</div>
-        </div>
-        <div class="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900">
-            <div class="text-xs font-medium text-zinc-500 dark:text-zinc-400">Total Kegiatan</div>
-            <div class="mt-1 text-2xl font-bold text-zinc-900 dark:text-zinc-100">{{ $kpis['total_activities'] }}</div>
-            <div class="mt-1 text-[11px] text-zinc-500">
-                Diajukan: {{ $kpis['submitted_activities'] }} &bull; Revisi: {{ $kpis['revision_activities'] }}
+
+        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800">
+            <div class="flex flex-wrap items-center gap-1.5">
+                <flux:button
+                    size="sm"
+                    :variant="$activeTab === 'locations' ? 'primary' : 'filled'"
+                    wire:click="setTab('locations')"
+                >
+                    Detail Lokasi &amp; Kegiatan ({{ $locationsData->count() }})
+                </flux:button>
+                <flux:button
+                    size="sm"
+                    :variant="$activeTab === 'archives' ? 'primary' : 'filled'"
+                    wire:click="setTab('archives')"
+                >
+                    Paket Arsip ZIP ({{ $recentArchiveJobs->count() }})
+                </flux:button>
+                @if ($canViewAdminAuditLogs)
+                    <flux:button
+                        size="sm"
+                        :variant="$activeTab === 'downloads' ? 'primary' : 'filled'"
+                        wire:click="setTab('downloads')"
+                    >
+                        Riwayat Unduhan ({{ $recentDownloadLogs->count() }})
+                    </flux:button>
+                @endif
             </div>
-        </div>
-        <div class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-800/60 dark:bg-emerald-950/30">
-            <div class="text-xs font-medium text-emerald-700 dark:text-emerald-300">Kegiatan Disetujui (ACC)</div>
-            <div class="mt-1 text-2xl font-bold text-emerald-900 dark:text-emerald-100">{{ $kpis['approved_activities'] }}</div>
+
+            @if ($hasActiveFilter)
+                <flux:button size="xs" variant="subtle" wire:click="resetFilters">
+                    Reset Filter
+                </flux:button>
+            @endif
         </div>
     </div>
 
-    <!-- Filter -->
-    <div class="grid gap-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900 sm:grid-cols-3">
-        <flux:select wire:model.live="eventFilter" label="Filter Event">
-            <option value="">Semua Event ({{ $events->count() }})</option>
-            @foreach ($events as $event)
-                <option value="{{ $event->id }}">{{ $event->code }} — {{ $event->name }}</option>
-            @endforeach
-        </flux:select>
+    <!-- Tab 1: Detail Lokasi, Kegiatan & Absensi -->
+    @if ($activeTab === 'locations')
+        <div class="space-y-4">
+            @forelse ($locationsData as $entry)
+                @php
+                    $location = $entry['location'];
+                    $attStats = $entry['attendanceStats'];
+                    $attendances = $entry['attendances'];
+                    $actStats = $entry['activityStats'];
+                    $activities = $entry['activities'];
+                    $readinessColor = $readinessBadgeColors[$entry['readinessStatus']] ?? 'zinc';
+                @endphp
 
-        <flux:select wire:model.live="locationFilter" label="Filter Titik Lokasi">
-            <option value="">Semua Titik Lokasi ({{ $filterLocations->count() }})</option>
-            @foreach ($filterLocations as $loc)
-                <option value="{{ $loc->id }}">{{ $loc->location_code }} — {{ $loc->location_name }}</option>
-            @endforeach
-        </flux:select>
-
-        <flux:input wire:model.live.debounce.300ms="search" label="Cari Event / Titik Lokasi" placeholder="Kode atau nama lokasi/event..." />
-    </div>
-
-    <!-- Peta Sebaran Titik Lokasi Interaktif (Leaflet) -->
-    <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
-        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-                <flux:heading size="lg">Peta Sebaran Titik Lokasi Event</flux:heading>
-                <p class="text-xs text-zinc-500 dark:text-zinc-400">
-                    Klik marker titik lokasi untuk melihat ringkasan progres dan memfokuskan daftar di bawah.
-                </p>
-            </div>
-            <div class="flex flex-wrap items-center gap-3 text-xs">
-                <span class="inline-flex items-center gap-1.5">
-                    <span class="size-2.5 rounded-full bg-emerald-600"></span>
-                    Siap / ACC ({{ $mapMarkers->where('readiness_status', 'ready')->count() }})
-                </span>
-                <span class="inline-flex items-center gap-1.5">
-                    <span class="size-2.5 rounded-full bg-blue-600"></span>
-                    Dalam Progres ({{ $mapMarkers->where('readiness_status', 'in_progress')->count() }})
-                </span>
-                <span class="inline-flex items-center gap-1.5">
-                    <span class="size-2.5 rounded-full bg-rose-600"></span>
-                    Belum Ada Data ({{ $mapMarkers->where('readiness_status', 'empty')->count() }})
-                </span>
-            </div>
-        </div>
-
-        <div
-            wire:ignore
-            x-data="{
-                map: null,
-                layerGroup: null,
-                markers: @js($mapMarkers->all()),
-                initMap() {
-                    if (typeof window.L === 'undefined') {
-                        setTimeout(() => this.initMap(), 50);
-                        return;
-                    }
-                    if (this.map) {
-                        return;
-                    }
-                    this.map = window.L.map(this.$refs.mapContainer, { scrollWheelZoom: false }).setView([0.5071, 101.4478], 11);
-                    window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                        attribution: '&copy; OpenStreetMap contributors',
-                        maxZoom: 18,
-                    }).addTo(this.map);
-                    this.layerGroup = window.L.layerGroup().addTo(this.map);
-                    this.renderMarkers();
-                },
-                updateMarkers(nextMarkers) {
-                    this.markers = Array.isArray(nextMarkers) ? nextMarkers : [];
-                    if (this.map) {
-                        this.renderMarkers();
-                    }
-                },
-                renderMarkers() {
-                    if (!this.map || !this.layerGroup) {
-                        return;
-                    }
-                    this.layerGroup.clearLayers();
-                    if (!this.markers.length) {
-                        return;
-                    }
-                    const colors = { ready: '#16a34a', in_progress: '#2563eb', empty: '#dc2626' };
-                    const bounds = [];
-                    this.markers.forEach((m) => {
-                        const marker = window.L.circleMarker([m.latitude, m.longitude], {
-                            radius: 10,
-                            fillColor: colors[m.readiness_status] || '#2563eb',
-                            color: '#ffffff',
-                            weight: 2,
-                            opacity: 1,
-                            fillOpacity: 0.92,
-                        });
-                        const popupEl = document.createElement('div');
-                        popupEl.className = 'space-y-1 text-xs';
-                        popupEl.innerHTML = `
-                            <div class='font-semibold'>${this.escape(m.location_code)} — ${this.escape(m.location_name)}</div>
-                            <div class='text-zinc-600'>${this.escape(m.event_name)}</div>
-                            <div>Status: <strong>${this.escape(m.readiness_label)}</strong></div>
-                            <div>Absensi: ${m.attendances_total} &bull; Kegiatan: ${m.activities_total} (ACC: ${m.approved_activities})</div>
-                        `;
-                        const btn = document.createElement('button');
-                        btn.type = 'button';
-                        btn.textContent = 'Fokus Lokasi';
-                        btn.className = 'mt-1 rounded bg-zinc-900 px-2 py-1 text-[11px] font-semibold text-white';
-                        btn.addEventListener('click', () => $wire.focusLocation(m.id));
-                        popupEl.appendChild(btn);
-                        marker.bindPopup(popupEl);
-                        marker.addTo(this.layerGroup);
-                        bounds.push([m.latitude, m.longitude]);
-                    });
-                    if (bounds.length === 1) {
-                        this.map.setView(bounds[0], 14);
-                    } else if (bounds.length > 1) {
-                        this.map.fitBounds(bounds, { padding: [32, 32] });
-                    }
-                },
-                escape(val) {
-                    const div = document.createElement('div');
-                    div.textContent = val ?? '';
-                    return div.innerHTML;
-                }
-            }"
-            x-init="initMap()"
-            x-on:monitoring-map-updated.window="updateMarkers($event.detail?.markers ?? $event.detail?.[0]?.markers ?? [])"
-            class="relative overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-700"
-        >
-            <div x-ref="mapContainer" class="z-0 h-72 w-full bg-zinc-100 dark:bg-zinc-800"></div>
-        </div>
-
-        @if ($mapMarkers->isEmpty())
-            <p class="text-xs text-zinc-500 dark:text-zinc-400">
-                Belum ada titik lokasi pada filter saat ini yang memiliki koordinat GPS (latitude &amp; longitude).
-            </p>
-        @endif
-    </div>
-
-    <!-- Daftar Titik Lokasi -->
-    <div class="space-y-6">
-        @forelse ($locationsData as $entry)
-            @php
-                $location = $entry['location'];
-                $attStats = $entry['attendanceStats'];
-                $attendances = $entry['attendances'];
-                $actStats = $entry['activityStats'];
-                $activities = $entry['activities'];
-            @endphp
-
-            <div wire:key="mon-loc-{{ $location->id }}" class="space-y-5 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
-                <!-- Header Titik Lokasi -->
-                <div class="flex flex-col gap-3 border-b border-zinc-100 pb-4 dark:border-zinc-800 lg:flex-row lg:items-start lg:justify-between">
-                    <div>
-                        <div class="flex flex-wrap items-center gap-2">
-                            <flux:badge size="sm" color="zinc">{{ $location->event?->code }}</flux:badge>
-                            <flux:badge size="sm" color="blue">{{ $location->location_code }}</flux:badge>
-                            <span class="text-xs text-zinc-500">{{ $location->event?->name }}</span>
-                        </div>
-                        <flux:heading size="lg" class="mt-1">{{ $location->location_name }}</flux:heading>
-                        @if ($location->address)
-                            <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ $location->address }}</p>
-                        @endif
-                    </div>
-
-                    <div class="flex flex-col items-start gap-3 lg:items-end">
-                        <div class="grid gap-2 text-xs text-zinc-600 dark:text-zinc-300 sm:grid-cols-3">
-                            <div class="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-800/50">
-                                <div class="text-[11px] text-zinc-500">Koordinator</div>
-                                <div class="font-medium">{{ $location->coordinators->pluck('name')->join(', ') ?: '-' }}</div>
+                <div
+                    wire:key="mon-loc-{{ $location->id }}"
+                    x-data="{ section: 'activities' }"
+                    class="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900"
+                >
+                    <!-- Header Lokasi Ringkas -->
+                    <div class="flex flex-col gap-3 border-b border-zinc-100 pb-4 dark:border-zinc-800 lg:flex-row lg:items-center lg:justify-between">
+                        <div class="space-y-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-mono text-xs font-semibold text-zinc-500 dark:text-zinc-400">{{ $location->event?->code }}</span>
+                                <span class="text-zinc-300 dark:text-zinc-700">&bull;</span>
+                                <flux:badge size="sm" color="blue">{{ $location->location_code }}</flux:badge>
+                                <flux:badge size="sm" :color="$readinessColor">{{ $entry['readinessLabel'] }}</flux:badge>
                             </div>
-                            <div class="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-800/50">
-                                <div class="text-[11px] text-zinc-500">Pengawas</div>
-                                <div class="font-medium">{{ $location->supervisors->pluck('name')->join(', ') ?: '-' }}</div>
-                            </div>
-                            <div class="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-800/50">
-                                <div class="text-[11px] text-zinc-500">Item Wajib / Anggota</div>
-                                <div class="font-medium">{{ $location->items->count() }} Item &bull; {{ $attStats['active_field_members'] }} Anggota</div>
+                            <flux:heading size="lg">{{ $location->location_name }}</flux:heading>
+                            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
+                                <span>Koordinator: <strong class="font-medium text-zinc-700 dark:text-zinc-300">{{ $location->coordinators->pluck('name')->join(', ') ?: '-' }}</strong></span>
+                                <span>&bull;</span>
+                                <span>Pengawas: <strong class="font-medium text-zinc-700 dark:text-zinc-300">{{ $location->supervisors->pluck('name')->join(', ') ?: '-' }}</strong></span>
+                                <span>&bull;</span>
+                                <span>{{ $location->items->count() }} Item Wajib &bull; {{ $attStats['active_field_members'] }} Anggota Aktif</span>
                             </div>
                         </div>
 
                         @can('monitoring.download')
                             @if ($entry['hasDownloadableLocationFiles'])
-                                <div class="flex flex-wrap gap-2">
+                                <div class="flex flex-wrap items-center gap-2">
                                     <flux:button
                                         size="sm"
                                         variant="filled"
                                         icon="clock"
                                         wire:click="queueLocationArchive({{ $location->id }})"
                                     >
-                                        Antrekan ZIP Lokasi
+                                        Antrekan ZIP
                                     </flux:button>
                                     <flux:button
                                         size="sm"
@@ -456,118 +375,78 @@ new #[Layout('components.layouts.app')] class extends Component {
                             @endif
                         @endcan
                     </div>
-                </div>
 
-                <!-- 1. Progres Absensi -->
-                <div class="space-y-3">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <div class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Progres Absensi Harian</div>
-                        <div class="flex flex-wrap gap-1.5">
-                            <flux:badge size="sm" color="zinc">Total: {{ $attStats['total'] }}</flux:badge>
-                            <flux:badge size="sm" color="green">Hadir: {{ $attStats['present'] }}</flux:badge>
-                            <flux:badge size="sm" color="amber">Izin: {{ $attStats['permission'] }}</flux:badge>
-                            <flux:badge size="sm" color="red">Tidak Hadir: {{ $attStats['absent'] }}</flux:badge>
-                            <flux:badge size="sm" color="blue">Pengawas: {{ $attStats['supervisor_entries'] }}</flux:badge>
-                            <flux:badge size="sm" color="blue">Koordinator: {{ $attStats['coordinator_entries'] }}</flux:badge>
-                            <flux:badge size="sm" color="zinc">Anggota: {{ $attStats['field_member_entries'] }}</flux:badge>
+                    <!-- Sub-Navigasi Lokasi (Kegiatan vs Absensi) -->
+                    <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <button
+                                type="button"
+                                @click="section = 'activities'"
+                                :class="section === 'activities'
+                                    ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                                    : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'"
+                                class="rounded-lg px-3 py-1.5 text-xs font-medium transition"
+                            >
+                                Kegiatan &amp; Berita Acara ({{ $actStats['total'] }})
+                            </button>
+                            <button
+                                type="button"
+                                @click="section = 'attendances'"
+                                :class="section === 'attendances'
+                                    ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                                    : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'"
+                                class="rounded-lg px-3 py-1.5 text-xs font-medium transition"
+                            >
+                                Absensi Harian ({{ $attStats['total'] }})
+                            </button>
+                        </div>
+
+                        <div class="text-xs text-zinc-500 dark:text-zinc-400">
+                            <span x-show="section === 'activities'">
+                                ACC: {{ $actStats['approved'] }}/{{ $actStats['total'] }} &bull; PDF: {{ $actStats['pdf_count'] }}/{{ $actStats['total'] }}
+                            </span>
+                            <span x-show="section === 'attendances'" x-cloak>
+                                Hadir: {{ $attStats['present'] }} &bull; Izin: {{ $attStats['permission'] }} &bull; Tidak Hadir: {{ $attStats['absent'] }}
+                            </span>
                         </div>
                     </div>
 
-                    @if ($attendances->isEmpty())
-                        <div class="rounded-lg border border-dashed border-zinc-300 p-3 text-xs text-zinc-500 dark:border-zinc-700">
-                            Belum ada absensi harian tercatat di titik lokasi ini.
-                        </div>
-                    @else
-                        <div class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                            @foreach ($attendances->take(6) as $att)
-                                @php
-                                    $subjectName = $att->subject_type === AttendanceSubjectType::User
-                                        ? ($att->user?->name ?? 'Petugas')
-                                        : ($att->fieldMember?->name ?? 'Anggota Lapangan');
-                                    $photoUrl = asset('storage/'.ltrim($att->photo_path, '/'));
-                                @endphp
-                                <div wire:key="mon-att-{{ $att->id }}" class="flex items-center gap-3 rounded-lg border border-zinc-200 p-2.5 text-xs dark:border-zinc-700">
-                                    <button
-                                        type="button"
-                                        @click="lightboxUrl = @js($photoUrl); lightboxTitle = @js($subjectName)"
-                                        class="shrink-0"
-                                    >
-                                        <img src="{{ $photoUrl }}" alt="Absensi {{ $subjectName }}" class="h-12 w-12 rounded object-cover" />
-                                    </button>
-                                    <div class="min-w-0 flex-1">
-                                        <div class="truncate font-semibold text-zinc-900 dark:text-zinc-100">{{ $subjectName }}</div>
-                                        <div class="text-[11px] text-zinc-500">
-                                            {{ $att->attendance_date?->format('d M Y') }} &bull; {{ $att->status->label() }}
-                                        </div>
-                                        <div class="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
-                                            <a
-                                                href="https://www.google.com/maps?q={{ $att->latitude }},{{ $att->longitude }}"
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                class="text-blue-600 underline dark:text-blue-400"
-                                            >
-                                                GPS
-                                            </a>
-                                            @can('monitoring.download')
-                                                <a
-                                                    href="{{ route('monitoring.download.attendance-photo', $att) }}"
-                                                    class="font-medium text-emerald-700 underline dark:text-emerald-400"
-                                                >
-                                                    Unduh Foto
-                                                </a>
-                                            @endcan
-                                        </div>
-                                    </div>
-                                </div>
-                            @endforeach
-                        </div>
-                    @endif
-                </div>
-
-                <!-- 2. Progres Kegiatan, Dokumentasi Item & Berita Acara -->
-                <div class="space-y-3">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <div class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Progres Dokumentasi Kegiatan &amp; Berita Acara</div>
-                        <div class="flex flex-wrap gap-1.5">
-                            <flux:badge size="sm" color="zinc">Kegiatan: {{ $actStats['total'] }}</flux:badge>
-                            <flux:badge size="sm" color="blue">PDF Ada: {{ $actStats['pdf_count'] }}/{{ $actStats['total'] }}</flux:badge>
-                            <flux:badge size="sm" color="green">ACC: {{ $actStats['approved'] }}</flux:badge>
-                            <flux:badge size="sm" color="amber">Revisi: {{ $actStats['needs_revision'] }}</flux:badge>
-                        </div>
-                    </div>
-
-                    @if ($activities->isEmpty())
-                        <div class="rounded-lg border border-dashed border-zinc-300 p-3 text-xs text-zinc-500 dark:border-zinc-700">
-                            Belum ada kegiatan dibuat di titik lokasi ini.
-                        </div>
-                    @else
-                        <div class="space-y-2.5">
-                            @foreach ($activities as $row)
-                                @php
-                                    $activity = $row['activity'];
-                                    $summary = $row['summary'];
-                                    $percentage = $row['percentage'];
-                                @endphp
-                                <div wire:key="mon-act-{{ $activity->id }}" class="rounded-lg border border-zinc-200 p-3.5 dark:border-zinc-700">
-                                    <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                                        <div class="space-y-1.5">
+                    <!-- Sub-bagian 1: Kegiatan & Berita Acara -->
+                    <div x-show="section === 'activities'" class="mt-3">
+                        @if ($activities->isEmpty())
+                            <div class="rounded-lg border border-dashed border-zinc-300 p-4 text-center text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
+                                Belum ada kegiatan dibuat di titik lokasi ini.
+                            </div>
+                        @else
+                            <div class="divide-y divide-zinc-100 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-700">
+                                @foreach ($activities as $row)
+                                    @php
+                                        $activity = $row['activity'];
+                                        $summary = $row['summary'];
+                                        $percentage = $row['percentage'];
+                                    @endphp
+                                    <div wire:key="mon-act-{{ $activity->id }}" class="flex flex-col gap-3 p-3.5 lg:flex-row lg:items-center lg:justify-between">
+                                        <div class="min-w-0 flex-1 space-y-1.5">
                                             <div class="flex flex-wrap items-center gap-2">
                                                 <span class="font-semibold text-zinc-900 dark:text-zinc-100">{{ $activity->title }}</span>
                                                 <flux:badge size="sm" :color="$activity->status->badgeColor()">
                                                     {{ $activity->status->label() }}
                                                 </flux:badge>
-                                                <flux:badge size="sm" :color="$summary['has_pdf'] ? 'green' : 'amber'">
-                                                    {{ $summary['has_pdf'] ? 'PDF Berita Acara Ada' : 'PDF Belum Ada' }}
-                                                </flux:badge>
                                             </div>
 
-                                            <div class="flex flex-wrap items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400">
-                                                <span>Tanggal: {{ $activity->activity_date?->format('d M Y') ?? '-' }}</span>
+                                            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
+                                                <span>{{ $activity->activity_date?->format('d M Y') ?? '-' }}</span>
+                                                <span>&bull;</span>
                                                 <span>Koordinator: {{ $activity->createdBy?->name ?? '-' }}</span>
-                                                <span>Dokumentasi Item: <strong>{{ $summary['completed_items'] }}/{{ $summary['total_items'] }}</strong> ({{ $percentage }}%)</span>
+                                                <span>&bull;</span>
+                                                <span>Item: <strong class="text-zinc-700 dark:text-zinc-200">{{ $summary['completed_items'] }}/{{ $summary['total_items'] }}</strong> ({{ $percentage }}%)</span>
+                                                <span>&bull;</span>
+                                                <span class="{{ $summary['has_pdf'] ? 'text-emerald-700 dark:text-emerald-400 font-medium' : 'text-amber-700 dark:text-amber-400' }}">
+                                                    {{ $summary['has_pdf'] ? 'PDF Berita Acara Ada' : 'PDF Belum Ada' }}
+                                                </span>
                                             </div>
 
-                                            <div class="h-1.5 w-full max-w-md overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-700">
+                                            <div class="h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-700">
                                                 <div class="h-full bg-emerald-600" style="width: {{ $percentage }}%"></div>
                                             </div>
                                         </div>
@@ -579,117 +458,178 @@ new #[Layout('components.layouts.app')] class extends Component {
 
                                             @can('monitoring.download')
                                                 @if ($summary['has_pdf'])
-                                                    <flux:button
+                                                    <!-- <flux:button
                                                         size="sm"
                                                         variant="filled"
                                                         icon="document-arrow-down"
                                                         :href="route('monitoring.download.berita-acara', $activity)"
                                                     >
-                                                        Unduh PDF
-                                                    </flux:button>
+                                                        PDF
+                                                    </flux:button> -->
                                                 @endif
 
                                                 @if ($row['has_downloadable_files'])
-                                                    <flux:button
+                                                    <!-- <flux:button
                                                         size="sm"
                                                         variant="primary"
                                                         icon="archive-box-arrow-down"
                                                         :href="route('monitoring.download.activity-zip', $activity)"
                                                     >
-                                                        Unduh ZIP
-                                                    </flux:button>
+                                                        ZIP
+                                                    </flux:button> -->
                                                 @endif
                                             @endcan
                                         </div>
                                     </div>
-                                </div>
-                            @endforeach
-                        </div>
-                    @endif
-                </div>
-            </div>
-        @empty
-            <div class="rounded-xl border border-dashed border-zinc-300 bg-white p-8 text-center text-sm text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
-                Tidak ada titik lokasi event yang sesuai filter pencarian.
-            </div>
-        @endforelse
-    </div>
+                                @endforeach
+                            </div>
+                        @endif
+                    </div>
 
-    <!-- Panel Antrean & Paket Arsip ZIP Agregat -->
-    <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-                <flux:heading size="lg">Antrean &amp; Paket Arsip ZIP Agregat</flux:heading>
-                <p class="text-xs text-zinc-500 dark:text-zinc-400">
-                    Daftar arsip ZIP gabungan per Titik Lokasi atau per Event (mencakup foto absensi, Berita Acara PDF, dan media item).
-                </p>
-            </div>
-            <flux:badge size="sm" color="zinc">{{ $recentArchiveJobs->count() }} Arsip</flux:badge>
+                    <!-- Sub-bagian 2: Absensi Harian (Toggle via Alpine) -->
+                    <div x-show="section === 'attendances'" x-cloak class="mt-3 space-y-3">
+                        <div class="flex flex-wrap items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400">
+                            <span>Pengawas: <strong>{{ $attStats['supervisor_entries'] }}</strong></span>
+                            <span>&bull;</span>
+                            <span>Koordinator: <strong>{{ $attStats['coordinator_entries'] }}</strong></span>
+                            <span>&bull;</span>
+                            <span>Anggota Lapangan: <strong>{{ $attStats['field_member_entries'] }}</strong></span>
+                        </div>
+
+                        @if ($attendances->isEmpty())
+                            <div class="rounded-lg border border-dashed border-zinc-300 p-4 text-center text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
+                                Belum ada absensi harian tercatat di titik lokasi ini.
+                            </div>
+                        @else
+                            <div class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                                @foreach ($attendances as $att)
+                                    @php
+                                        $subjectName = $att->subject_type === AttendanceSubjectType::User
+                                            ? ($att->user?->name ?? 'Petugas')
+                                            : ($att->fieldMember?->name ?? 'Anggota Lapangan');
+                                        $photoUrl = asset('storage/'.ltrim($att->photo_path, '/'));
+                                    @endphp
+                                    <div wire:key="mon-att-{{ $att->id }}" class="flex items-center gap-3 rounded-lg border border-zinc-200 p-2.5 text-xs dark:border-zinc-700">
+                                        <button
+                                            type="button"
+                                            @click="lightboxUrl = @js($photoUrl); lightboxTitle = @js($subjectName)"
+                                            class="shrink-0"
+                                        >
+                                            <img src="{{ $photoUrl }}" alt="Absensi {{ $subjectName }}" class="h-12 w-12 rounded object-cover" />
+                                        </button>
+                                        <div class="min-w-0 flex-1">
+                                            <div class="truncate font-semibold text-zinc-900 dark:text-zinc-100">{{ $subjectName }}</div>
+                                            <div class="text-[11px] text-zinc-500">
+                                                {{ $att->attendance_date?->format('d M Y') }} &bull; {{ $att->status->label() }}
+                                            </div>
+                                            <div class="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                                                <a
+                                                    href="https://www.google.com/maps?q={{ $att->latitude }},{{ $att->longitude }}"
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    class="text-blue-600 underline dark:text-blue-400"
+                                                >
+                                                    GPS
+                                                </a>
+                                                @can('monitoring.download')
+                                                    <a
+                                                        href="{{ route('monitoring.download.attendance-photo', $att) }}"
+                                                        class="font-medium text-emerald-700 underline dark:text-emerald-400"
+                                                    >
+                                                        Unduh Foto
+                                                    </a>
+                                                @endcan
+                                            </div>
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        @endif
+                    </div>
+                </div>
+            @empty
+                <div class="rounded-xl border border-dashed border-zinc-300 bg-white p-8 text-center text-sm text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
+                    Tidak ada titik lokasi event yang sesuai filter pencarian.
+                </div>
+            @endforelse
         </div>
 
-        @if ($recentArchiveJobs->isEmpty())
-            <div class="rounded-lg border border-dashed border-zinc-300 p-4 text-center text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
-                Belum ada permintaan arsip ZIP agregat.
+    <!-- Tab 2: Antrean & Paket Arsip ZIP Agregat -->
+    @elseif ($activeTab === 'archives')
+        <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <flux:heading size="lg">Antrean &amp; Paket Arsip ZIP Agregat</flux:heading>
+                    <p class="text-xs text-zinc-500 dark:text-zinc-400">
+                        Daftar arsip ZIP gabungan per Titik Lokasi atau per Event (mencakup foto absensi, Berita Acara PDF, dan media item).
+                    </p>
+                </div>
+                <flux:badge size="sm" color="zinc">{{ $recentArchiveJobs->count() }} Arsip</flux:badge>
             </div>
-        @else
-            <div class="space-y-2">
-                @foreach ($recentArchiveJobs as $archJob)
-                    <div wire:key="arch-job-{{ $archJob->id }}" class="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-xs dark:border-zinc-700 sm:flex-row sm:items-center sm:justify-between">
-                        <div class="space-y-1">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <flux:badge size="sm" color="zinc">
-                                    {{ $archJob->scope_type === 'location' ? 'ZIP Lokasi' : 'ZIP Event' }}
-                                </flux:badge>
-                                <flux:badge size="sm" :color="$archJob->status->badgeColor()">
-                                    {{ $archJob->status->label() }}
-                                </flux:badge>
-                                <span class="font-semibold text-zinc-900 dark:text-zinc-100">
-                                    {{ $archJob->event?->code }}
-                                    @if ($archJob->eventLocation)
-                                        &bull; {{ $archJob->eventLocation->location_code }} ({{ $archJob->eventLocation->location_name }})
+
+            @if ($recentArchiveJobs->isEmpty())
+                <div class="rounded-lg border border-dashed border-zinc-300 p-6 text-center text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
+                    Belum ada permintaan arsip ZIP agregat. Anda dapat membuat antrean ZIP dari tombol pada tab Detail Lokasi &amp; Kegiatan.
+                </div>
+            @else
+                <div class="space-y-2">
+                    @foreach ($recentArchiveJobs as $archJob)
+                        <div wire:key="arch-job-{{ $archJob->id }}" class="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-xs dark:border-zinc-700 sm:flex-row sm:items-center sm:justify-between">
+                            <div class="space-y-1">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <flux:badge size="sm" color="zinc">
+                                        {{ $archJob->scope_type === 'location' ? 'ZIP Lokasi' : 'ZIP Event' }}
+                                    </flux:badge>
+                                    <flux:badge size="sm" :color="$archJob->status->badgeColor()">
+                                        {{ $archJob->status->label() }}
+                                    </flux:badge>
+                                    <span class="font-semibold text-zinc-900 dark:text-zinc-100">
+                                        {{ $archJob->event?->code }}
+                                        @if ($archJob->eventLocation)
+                                            &bull; {{ $archJob->eventLocation->location_code }} ({{ $archJob->eventLocation->location_name }})
+                                        @endif
+                                    </span>
+                                </div>
+                                <div class="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                    Diminta oleh {{ $archJob->requestedBy?->name ?? '-' }}
+                                    &bull; {{ $archJob->created_at?->timezone('Asia/Jakarta')->format('d M Y H:i') }} WIB
+                                    @if ($archJob->file_size_bytes)
+                                        &bull; {{ number_format($archJob->file_size_bytes / 1024, 1) }} KB
                                     @endif
-                                </span>
-                            </div>
-                            <div class="text-[11px] text-zinc-500 dark:text-zinc-400">
-                                Diminta oleh {{ $archJob->requestedBy?->name ?? '-' }}
-                                &bull; {{ $archJob->created_at?->timezone('Asia/Jakarta')->format('d M Y H:i') }} WIB
-                                @if ($archJob->file_size_bytes)
-                                    &bull; {{ number_format($archJob->file_size_bytes / 1024, 1) }} KB
+                                </div>
+                                @if ($archJob->error_message)
+                                    <div class="text-[11px] text-rose-600">{{ $archJob->error_message }}</div>
                                 @endif
                             </div>
-                            @if ($archJob->error_message)
-                                <div class="text-[11px] text-rose-600">{{ $archJob->error_message }}</div>
-                            @endif
+
+                            @can('monitoring.download')
+                                <div class="flex flex-wrap gap-2">
+                                    @if (in_array($archJob->status, [ArchiveExportStatus::Pending, ArchiveExportStatus::Failed], true))
+                                        <flux:button size="sm" variant="filled" wire:click="processPendingArchiveJob({{ $archJob->id }})">
+                                            Proses Sekarang
+                                        </flux:button>
+                                    @elseif ($archJob->status === ArchiveExportStatus::Completed && $archJob->file_path)
+                                        <flux:button
+                                            size="sm"
+                                            variant="primary"
+                                            icon="archive-box-arrow-down"
+                                            :href="route('monitoring.download.archive-job', $archJob)"
+                                        >
+                                            Unduh ZIP
+                                        </flux:button>
+                                    @elseif ($archJob->status === ArchiveExportStatus::Completed)
+                                        <flux:badge size="sm" color="zinc">Kedaluwarsa</flux:badge>
+                                    @endif
+                                </div>
+                            @endcan
                         </div>
+                    @endforeach
+                </div>
+            @endif
+        </div>
 
-                        @can('monitoring.download')
-                            <div class="flex flex-wrap gap-2">
-                                @if (in_array($archJob->status, [ArchiveExportStatus::Pending, ArchiveExportStatus::Failed], true))
-                                    <flux:button size="sm" variant="filled" wire:click="processPendingArchiveJob({{ $archJob->id }})">
-                                        Proses Sekarang
-                                    </flux:button>
-                                @elseif ($archJob->status === ArchiveExportStatus::Completed && $archJob->file_path)
-                                    <flux:button
-                                        size="sm"
-                                        variant="primary"
-                                        icon="archive-box-arrow-down"
-                                        :href="route('monitoring.download.archive-job', $archJob)"
-                                    >
-                                        Unduh ZIP
-                                    </flux:button>
-                                @elseif ($archJob->status === ArchiveExportStatus::Completed)
-                                    <flux:badge size="sm" color="zinc">Kedaluwarsa</flux:badge>
-                                @endif
-                            </div>
-                        @endcan
-                    </div>
-                @endforeach
-            </div>
-        @endif
-    </div>
-
-    @if ($canViewAdminAuditLogs)
-        <!-- Panel Riwayat Unduhan Bukti (Khusus Administrator) -->
+    <!-- Tab 3: Riwayat Unduhan Bukti Terbaru (Khusus Administrator) -->
+    @elseif ($activeTab === 'downloads' && $canViewAdminAuditLogs)
         <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -702,7 +642,7 @@ new #[Layout('components.layouts.app')] class extends Component {
             </div>
 
             @if ($recentDownloadLogs->isEmpty())
-                <div class="rounded-lg border border-dashed border-zinc-300 p-4 text-center text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
+                <div class="rounded-lg border border-dashed border-zinc-300 p-6 text-center text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
                     Belum ada riwayat unduhan bukti tercatat.
                 </div>
             @else

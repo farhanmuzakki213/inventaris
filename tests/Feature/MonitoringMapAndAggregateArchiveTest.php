@@ -71,19 +71,20 @@ class MonitoringMapAndAggregateArchiveTest extends TestCase
 
         $this->actingAs($pimpinan);
 
-        $component = Volt::test('monitoring.index')
+        $component = Volt::test('dashboard.overview')
             ->assertSee('Peta Sebaran Titik Lokasi Event')
             ->assertSee('Siap / ACC (1)')
             ->assertSee('Belum Ada Data (1)')
-            ->assertDispatched('monitoring-map-updated');
+            ->assertDispatched('dashboard-map-updated');
 
         $markers = $component->viewData('mapMarkers')->keyBy('location_code');
         $this->assertSame('ready', $markers['PKU-01']['readiness_status']);
         $this->assertSame('empty', $markers['PKU-02']['readiness_status']);
 
-        $component->call('focusLocation', $pku2->id)
+        Volt::test('monitoring.index', ['locationFilter' => (string) $pku2->id])
             ->assertSet('locationFilter', (string) $pku2->id)
-            ->assertDontSee('Kegiatan Peta Ready');
+            ->assertDontSee('Kegiatan Peta Ready')
+            ->assertSee('PKU-02');
     }
 
     public function test_aggregate_location_and_event_zip_downloads_and_queue_flow_work(): void
@@ -184,11 +185,14 @@ class MonitoringMapAndAggregateArchiveTest extends TestCase
         );
 
         Volt::test('monitoring.index')
+            ->set('activeTab', 'downloads')
+            ->assertSet('activeTab', 'locations')
             ->assertDontSee('Riwayat Unduhan Bukti Terbaru');
 
         $admin = User::where('email', 'admin@event.test')->firstOrFail();
         $this->actingAs($admin);
         Volt::test('monitoring.index')
+            ->set('activeTab', 'downloads')
             ->assertSee('Riwayat Unduhan Bukti Terbaru')
             ->assertSee('location_zip')
             ->assertSee('event_zip');
@@ -245,7 +249,7 @@ class MonitoringMapAndAggregateArchiveTest extends TestCase
 
         $this->actingAs($inspektorat);
 
-        $component = Volt::test('monitoring.index')
+        $component = Volt::test('dashboard.overview')
             ->assertSee('Dalam Progres (1)');
 
         $markers = $component->viewData('mapMarkers')->keyBy('location_code');
@@ -267,6 +271,7 @@ class MonitoringMapAndAggregateArchiveTest extends TestCase
         $this->assertFileDoesNotExist($fullPath);
 
         Volt::test('monitoring.index')
+            ->set('activeTab', 'archives')
             ->assertSee('Kedaluwarsa');
     }
 }
