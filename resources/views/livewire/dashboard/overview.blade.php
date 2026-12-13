@@ -105,6 +105,21 @@ new class extends Component {
                     Pengguna &amp; Role
                 </flux:button>
             @endcan
+            @can('field-members.manage')
+                <flux:button variant="filled" size="sm" icon="user-group" :href="route('field-members.index')" wire:navigate>
+                    Anggota Lapangan
+                </flux:button>
+            @endcan
+            @can('attendances.view')
+                <flux:button variant="filled" size="sm" icon="camera" :href="route('attendances.index')" wire:navigate>
+                    Absensi Harian
+                </flux:button>
+            @endcan
+            @can('activities.view')
+                <flux:button variant="primary" size="sm" icon="clipboard-document-check" :href="route('activities.index')" wire:navigate>
+                    Kegiatan &amp; Dokumentasi
+                </flux:button>
+            @endcan
             <flux:badge size="sm" color="zinc">Role: {{ $roleName }}</flux:badge>
             @if ($portalKey)
                 <flux:badge size="sm" color="emerald">Portal: /auth/{{ $portalKey }}</flux:badge>

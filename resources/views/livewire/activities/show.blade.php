@@ -1,0 +1,607 @@
+<?php
+
+use App\Enums\ActivityStatus;
+use App\Enums\AssignmentRole;
+use App\Models\Activity;
+use App\Models\ActivityItemDocumentation;
+use App\Models\EventLocationItem;
+use App\Services\ActivityDocumentationService;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Layout;
+use Livewire\Volt\Component;
+use Livewire\WithFileUploads;
+
+new #[Layout('components.layouts.app')] class extends Component {
+    use WithFileUploads;
+
+    public Activity $activity;
+
+    public mixed $beritaAcaraPdf = null;
+
+    public bool $showItemModal = false;
+
+    public ?int $activeItemId = null;
+
+    public string $activeItemTitle = '';
+
+    public string $status_label = '';
+
+    public string $notes = '';
+
+    /** @var array<int, mixed> */
+    public array $photos = [];
+
+    /** @var array<int, mixed> */
+    public array $newPhotos = [];
+
+    /** @var array<int, mixed> */
+    public array $videos = [];
+
+    /** @var array<int, mixed> */
+    public array $newVideos = [];
+
+    /** @var array<int, int> */
+    public array $removeMediaIds = [];
+
+    public string $capturedLatitude = '';
+
+    public string $capturedLongitude = '';
+
+    public string $locationAccuracyM = '';
+
+    public string $capturedAt = '';
+
+    public function mount(Activity $activity): void
+    {
+        $user = Auth::user();
+        abort_unless($user?->can('activities.view'), 403);
+        abort_unless($user->hasAccessToEventLocation($activity->event_location_id), 403);
+
+        $this->activity = $activity;
+    }
+
+    public function updatedBeritaAcaraPdf(): void
+    {
+        if ($this->beritaAcaraPdf === null) {
+            return;
+        }
+
+        $this->validate([
+            'beritaAcaraPdf' => ['required', 'file', 'mimes:pdf', 'max:10240'],
+        ], [
+            'beritaAcaraPdf.mimes' => 'Berita Acara harus berupa berkas PDF.',
+            'beritaAcaraPdf.max' => 'Ukuran berkas PDF maksimal 10 MB.',
+        ]);
+    }
+
+    public function saveBeritaAcaraPdf(ActivityDocumentationService $service): void
+    {
+        $this->validate([
+            'beritaAcaraPdf' => ['required', 'file', 'mimes:pdf', 'max:10240'],
+        ], [
+            'beritaAcaraPdf.required' => 'Pilih berkas Berita Acara PDF terlebih dahulu.',
+            'beritaAcaraPdf.mimes' => 'Berita Acara harus berupa berkas PDF.',
+            'beritaAcaraPdf.max' => 'Ukuran berkas PDF maksimal 10 MB.',
+        ]);
+
+        $this->activity = $service->uploadBeritaAcaraPdf(Auth::user(), $this->activity, $this->beritaAcaraPdf);
+        $this->beritaAcaraPdf = null;
+
+        session()->flash('status', 'Berkas Berita Acara PDF berhasil disimpan.');
+    }
+
+    public function openItemModal(int $itemId): void
+    {
+        abort_unless($this->canEditActivity(), 403);
+
+        $item = EventLocationItem::query()
+            ->where('event_location_id', $this->activity->event_location_id)
+            ->findOrFail($itemId);
+
+        $existing = ActivityItemDocumentation::query()
+            ->with('media')
+            ->where('activity_id', $this->activity->id)
+            ->where('event_location_item_id', $item->id)
+            ->first();
+
+        $this->resetValidation();
+        $this->activeItemId = $item->id;
+        $this->activeItemTitle = "{$item->item_code} — {$item->item_name}";
+        $this->status_label = (string) ($existing?->status_label ?? 'Lengkap / Baik');
+        $this->notes = (string) ($existing?->notes ?? '');
+        $this->photos = [];
+        $this->newPhotos = [];
+        $this->videos = [];
+        $this->newVideos = [];
+        $this->removeMediaIds = [];
+        $this->capturedLatitude = $existing?->latitude !== null ? (string) $existing->latitude : '';
+        $this->capturedLongitude = $existing?->longitude !== null ? (string) $existing->longitude : '';
+        $this->locationAccuracyM = $existing?->accuracy_m !== null ? (string) $existing->accuracy_m : '';
+        $this->capturedAt = $existing?->captured_at?->toIso8601String() ?? '';
+        $this->showItemModal = true;
+
+        $this->dispatch('gps-refresh-requested');
+    }
+
+    public function updatedNewPhotos(): void
+    {
+        if ($this->newPhotos === []) {
+            return;
+        }
+
+        $this->validate([
+            'newPhotos' => ['array', 'max:10'],
+            'newPhotos.*' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+        ], [
+            'newPhotos.*.image' => 'Setiap foto harus berupa gambar yang valid.',
+            'newPhotos.*.mimes' => 'Format foto harus JPG, JPEG, PNG, atau WEBP.',
+            'newPhotos.*.max' => 'Ukuran setiap foto maksimal 5 MB.',
+        ]);
+
+        foreach ($this->newPhotos as $file) {
+            if (count($this->photos) >= 10) {
+                $this->addError('photos', 'Maksimal 10 foto per item.');
+                break;
+            }
+            $this->photos[] = $file;
+        }
+
+        $this->newPhotos = [];
+        $this->resetValidation('photos');
+    }
+
+    public function removePendingPhoto(int $index): void
+    {
+        if (array_key_exists($index, $this->photos)) {
+            unset($this->photos[$index]);
+            $this->photos = array_values($this->photos);
+        }
+    }
+
+    public function updatedNewVideos(): void
+    {
+        if ($this->newVideos === []) {
+            return;
+        }
+
+        $this->validate([
+            'newVideos' => ['array', 'max:3'],
+            'newVideos.*' => ['required', 'file', 'mimes:mp4,mov,webm', 'max:30720'],
+        ], [
+            'newVideos.*.mimes' => 'Format video harus MP4, MOV, atau WEBM.',
+            'newVideos.*.max' => 'Ukuran setiap video maksimal 30 MB.',
+        ]);
+
+        foreach ($this->newVideos as $file) {
+            if (count($this->videos) >= 3) {
+                $this->addError('videos', 'Maksimal 3 video per item.');
+                break;
+            }
+            $this->videos[] = $file;
+        }
+
+        $this->newVideos = [];
+        $this->resetValidation('videos');
+    }
+
+    public function removePendingVideo(int $index): void
+    {
+        if (array_key_exists($index, $this->videos)) {
+            unset($this->videos[$index]);
+            $this->videos = array_values($this->videos);
+        }
+    }
+
+    public function toggleRemoveExistingMedia(int $mediaId): void
+    {
+        if (in_array($mediaId, $this->removeMediaIds, true)) {
+            $this->removeMediaIds = array_values(array_diff($this->removeMediaIds, [$mediaId]));
+        } else {
+            $this->removeMediaIds[] = $mediaId;
+        }
+    }
+
+    public function saveItemDocumentation(ActivityDocumentationService $service): void
+    {
+        abort_unless($this->canEditActivity(), 403);
+
+        $item = EventLocationItem::query()
+            ->where('event_location_id', $this->activity->event_location_id)
+            ->findOrFail((int) $this->activeItemId);
+
+        $this->validate([
+            'status_label' => ['nullable', 'string', 'max:64'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'photos.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'videos.*' => ['file', 'mimes:mp4,mov,webm', 'max:30720'],
+            'capturedLatitude' => ['required', 'numeric', 'between:-90,90'],
+            'capturedLongitude' => ['required', 'numeric', 'between:-180,180'],
+            'locationAccuracyM' => ['nullable', 'numeric', 'min:0'],
+            'capturedAt' => ['nullable', 'date'],
+        ], [
+            'capturedLatitude.required' => 'Koordinat GPS wajib dikunci sebelum menyimpan dokumentasi item.',
+            'capturedLongitude.required' => 'Koordinat GPS wajib dikunci sebelum menyimpan dokumentasi item.',
+        ]);
+
+        $service->saveItemDocumentation(Auth::user(), $this->activity, $item, [
+            'status_label' => $this->status_label,
+            'notes' => $this->notes,
+            'photos' => $this->photos,
+            'videos' => $this->videos,
+            'remove_media_ids' => $this->removeMediaIds,
+            'latitude' => $this->capturedLatitude,
+            'longitude' => $this->capturedLongitude,
+            'accuracy_m' => $this->locationAccuracyM,
+            'captured_at' => $this->capturedAt ?: now()->toIso8601String(),
+        ]);
+
+        $this->showItemModal = false;
+        $this->photos = [];
+        $this->videos = [];
+        $this->removeMediaIds = [];
+        session()->flash('status', "Dokumentasi item {$item->item_code} berhasil disimpan.");
+    }
+
+    public function submitForReview(ActivityDocumentationService $service): void
+    {
+        try {
+            $this->activity = $service->submitActivity(Auth::user(), $this->activity);
+            session()->flash('status', 'Kegiatan berhasil diajukan untuk pemeriksaan Pengawas.');
+        } catch (ValidationException $exception) {
+            $this->setErrorBag($exception->errors());
+        }
+    }
+
+    public function with(ActivityDocumentationService $service): array
+    {
+        $activity = $this->activity->fresh(['eventLocation.event', 'createdBy', 'reviewedBy']);
+        $items = EventLocationItem::query()
+            ->where('event_location_id', $activity->event_location_id)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
+
+        $docsByItemId = ActivityItemDocumentation::query()
+            ->with(['media', 'imageMedia', 'videoMedia'])
+            ->where('activity_id', $activity->id)
+            ->get()
+            ->keyBy('event_location_item_id');
+
+        $activeExistingDoc = $this->activeItemId ? $docsByItemId->get($this->activeItemId) : null;
+
+        return [
+            'activityModel' => $activity,
+            'items' => $items,
+            'docsByItemId' => $docsByItemId,
+            'summary' => $service->completenessSummary($activity),
+            'canEdit' => $this->canEditActivity(),
+            'activeExistingDoc' => $activeExistingDoc,
+        ];
+    }
+
+    protected function canEditActivity(): bool
+    {
+        $user = Auth::user();
+
+        return (bool) ($user?->can('activities.create')
+            && $user->hasAccessToEventLocation($this->activity->event_location_id, AssignmentRole::Coordinator)
+            && in_array($this->activity->status, [ActivityStatus::Draft, ActivityStatus::NeedsRevision], true));
+    }
+}; ?>
+
+<div
+    class="space-y-6"
+    x-data="{ isUploading: false, uploadProgress: 0 }"
+    x-on:livewire-upload-start="isUploading = true; uploadProgress = 0"
+    x-on:livewire-upload-progress="uploadProgress = $event.detail.progress"
+    x-on:livewire-upload-finish="isUploading = false; uploadProgress = 100"
+    x-on:livewire-upload-cancel="isUploading = false; uploadProgress = 0"
+    x-on:livewire-upload-error="isUploading = false; uploadProgress = 0"
+>
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+            <div class="flex flex-wrap items-center gap-2">
+                <flux:button size="sm" variant="ghost" icon="arrow-left" :href="route('activities.index')" wire:navigate>
+                    Kembali
+                </flux:button>
+                <flux:badge size="sm" color="zinc">{{ $activityModel->eventLocation?->location_code }}</flux:badge>
+                <flux:badge size="sm" :color="$activityModel->status->badgeColor()">
+                    {{ $activityModel->status->label() }}
+                </flux:badge>
+            </div>
+            <flux:heading size="xl" class="mt-2">{{ $activityModel->title }}</flux:heading>
+            <flux:subheading>
+                {{ $activityModel->eventLocation?->event?->name }} &bull; {{ $activityModel->eventLocation?->location_name }} &bull; {{ $activityModel->activity_date?->format('d M Y') ?? '-' }}
+            </flux:subheading>
+        </div>
+
+        @if ($canEdit && auth()->user()?->can('activities.submit'))
+            <flux:button
+                variant="primary"
+                icon="paper-airplane"
+                wire:click="submitForReview"
+                :disabled="! $summary['is_ready_to_submit']"
+            >
+                Ajukan ke Pengawas
+            </flux:button>
+        @endif
+    </div>
+
+    @if (session('status'))
+        <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+            {{ session('status') }}
+        </div>
+    @endif
+
+    @error('submit')
+        <div class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-200">
+            {{ $message }}
+        </div>
+    @enderror
+
+    @if ($activityModel->status === ActivityStatus::NeedsRevision && $activityModel->review_notes)
+        <div class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-100">
+            <div class="font-semibold">Catatan Revisi dari Pengawas ({{ $activityModel->reviewedBy?->name ?? 'Pengawas' }}):</div>
+            <p class="mt-1">{{ $activityModel->review_notes }}</p>
+        </div>
+    @endif
+
+    <!-- Berita Acara PDF -->
+    <div class="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
+        <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+                <flux:heading size="lg">Berkas Berita Acara (PDF)</flux:heading>
+                <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                    Setiap kegiatan wajib melampirkan berkas Berita Acara berformat PDF (maks. 10 MB).
+                </p>
+
+                @if ($summary['has_pdf'])
+                    <div class="mt-3 flex flex-wrap items-center gap-3 text-xs">
+                        <flux:badge size="sm" color="green">PDF Tersimpan</flux:badge>
+                        <span class="text-zinc-500">
+                            Diunggah {{ $activityModel->berita_acara_uploaded_at?->timezone('Asia/Jakarta')->format('d M Y H:i') }} WIB
+                        </span>
+                        <a
+                            href="{{ asset('storage/'.ltrim($activityModel->berita_acara_pdf_path, '/')) }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="font-semibold text-blue-600 underline dark:text-blue-400"
+                        >
+                            Lihat / Unduh Berita Acara PDF
+                        </a>
+                    </div>
+                @else
+                    <div class="mt-2 text-xs text-amber-600 dark:text-amber-400">
+                        Berita Acara PDF belum diunggah.
+                    </div>
+                @endif
+            </div>
+
+            @if ($canEdit)
+                <form wire:submit="saveBeritaAcaraPdf" class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <div>
+                        <input
+                            type="file"
+                            wire:model="beritaAcaraPdf"
+                            accept="application/pdf,.pdf"
+                            class="block w-full text-xs text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-zinc-900 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-white hover:file:bg-zinc-700 dark:text-zinc-300 dark:file:bg-zinc-100 dark:file:text-zinc-900"
+                        />
+                        @error('beritaAcaraPdf')
+                            <p class="mt-1 text-xs text-rose-600">{{ $message }}</p>
+                        @enderror
+                    </div>
+                    <flux:button variant="filled" size="sm" type="submit" x-bind:disabled="isUploading">
+                        {{ $summary['has_pdf'] ? 'Ganti PDF' : 'Unggah PDF' }}
+                    </flux:button>
+                </form>
+            @endif
+        </div>
+    </div>
+
+    <!-- Daftar Item Wajib Dokumentasi -->
+    <div class="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+                <flux:heading size="lg">Dokumentasi Seluruh Item Titik Lokasi</flux:heading>
+                <p class="text-xs text-zinc-500 dark:text-zinc-400">
+                    Setiap item wajib memiliki minimal 1 foto, minimal 1 video, dan koordinat GPS.
+                </p>
+            </div>
+            <flux:badge size="sm" :color="$summary['total_items'] > 0 && $summary['completed_items'] === $summary['total_items'] ? 'green' : 'amber'">
+                {{ $summary['completed_items'] }} / {{ $summary['total_items'] }} Item Lengkap
+            </flux:badge>
+        </div>
+
+        <div class="space-y-3">
+            @forelse ($items as $item)
+                @php
+                    $doc = $docsByItemId->get($item->id);
+                    $imgCount = $doc ? $doc->imageMedia->count() : 0;
+                    $vidCount = $doc ? $doc->videoMedia->count() : 0;
+                    $isComplete = $doc !== null && $imgCount >= 1 && $vidCount >= 1 && $doc->latitude !== null;
+                @endphp
+                <div wire:key="act-item-{{ $item->id }}" class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
+                    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-mono text-xs font-semibold text-zinc-700 dark:text-zinc-300">{{ $item->item_code }}</span>
+                                <span class="font-semibold text-zinc-900 dark:text-zinc-100">{{ $item->item_name }}</span>
+                                @if ($item->unit)
+                                    <flux:badge size="sm" color="zinc">{{ $item->unit }}</flux:badge>
+                                @endif
+                                <flux:badge size="sm" :color="$isComplete ? 'green' : 'amber'">
+                                    {{ $isComplete ? 'Lengkap' : 'Belum Lengkap' }}
+                                </flux:badge>
+                            </div>
+
+                            @if ($doc)
+                                <div class="mt-2 flex flex-wrap gap-3 text-xs text-zinc-600 dark:text-zinc-400">
+                                    <span>Foto: <strong>{{ $imgCount }}</strong></span>
+                                    <span>Video: <strong>{{ $vidCount }}</strong></span>
+                                    <span>GPS: <span class="font-mono">{{ $doc->latitude }}, {{ $doc->longitude }}</span></span>
+                                    @if ($doc->status_label)
+                                        <span>Kondisi: <strong>{{ $doc->status_label }}</strong></span>
+                                    @endif
+                                </div>
+                                @if ($doc->notes)
+                                    <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{{ $doc->notes }}</p>
+                                @endif
+                            @else
+                                <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Belum ada dokumentasi diunggah.</p>
+                            @endif
+                        </div>
+
+                        @if ($canEdit)
+                            <flux:button size="sm" variant="filled" icon="camera" wire:click="openItemModal({{ $item->id }})">
+                                {{ $doc ? 'Perbarui Bukti' : 'Dokumentasikan' }}
+                            </flux:button>
+                        @endif
+                    </div>
+
+                    @if ($doc && ($doc->imageMedia->isNotEmpty() || $doc->videoMedia->isNotEmpty()))
+                        <div class="mt-3 grid gap-3 border-t border-zinc-100 pt-3 dark:border-zinc-800 sm:grid-cols-2">
+                            <div class="flex flex-wrap gap-2">
+                                @foreach ($doc->imageMedia as $img)
+                                    <a href="{{ asset('storage/'.ltrim($img->file_path, '/')) }}" target="_blank" rel="noopener noreferrer">
+                                        <img
+                                            src="{{ asset('storage/'.ltrim($img->file_path, '/')) }}"
+                                            alt="Foto {{ $item->item_name }}"
+                                            class="h-16 w-16 rounded border border-zinc-200 object-cover dark:border-zinc-700"
+                                        />
+                                    </a>
+                                @endforeach
+                            </div>
+                            <div class="space-y-2">
+                                @foreach ($doc->videoMedia as $vid)
+                                    <video controls preload="metadata" class="h-28 w-full rounded border border-zinc-200 bg-black dark:border-zinc-700">
+                                        <source src="{{ asset('storage/'.ltrim($vid->file_path, '/')) }}" type="{{ $vid->mime_type }}" />
+                                    </video>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
+                </div>
+            @empty
+                <div class="rounded-lg border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500 dark:border-zinc-700">
+                    Administrator belum menetapkan item untuk titik lokasi ini.
+                </div>
+            @endforelse
+        </div>
+    </div>
+
+    <!-- Modal Dokumentasi Per Item -->
+    <flux:modal wire:model="showItemModal" class="max-w-2xl">
+        <form wire:submit="saveItemDocumentation" class="space-y-5">
+            <div>
+                <flux:heading size="lg">Dokumentasi Item</flux:heading>
+                <flux:subheading>{{ $activeItemTitle }}</flux:subheading>
+            </div>
+
+            @if ($activeExistingDoc && $activeExistingDoc->media->isNotEmpty())
+                <div class="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-700 dark:bg-zinc-800/40">
+                    <div class="text-xs font-semibold text-zinc-700 dark:text-zinc-300">Media Tersimpan Saat Ini (klik untuk tandai hapus):</div>
+                    <div class="flex flex-wrap gap-2">
+                        @foreach ($activeExistingDoc->media as $media)
+                            @php
+                                $markedForRemoval = in_array($media->id, $removeMediaIds, true);
+                            @endphp
+                            <button
+                                type="button"
+                                wire:click="toggleRemoveExistingMedia({{ $media->id }})"
+                                class="rounded-lg border px-2.5 py-1 text-xs transition {{ $markedForRemoval ? 'border-rose-500 bg-rose-50 text-rose-700 line-through dark:bg-rose-950/50 dark:text-rose-300' : 'border-zinc-300 bg-white text-zinc-700 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-200' }}"
+                            >
+                                {{ $media->media_type->label() }} #{{ $media->id }}
+                            </button>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
+
+            <div class="grid gap-4 sm:grid-cols-2">
+                <div class="space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">
+                    <label class="block text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        Tambah Foto Bukti (Min. 1, Maks. 10 foto &bull; 5 MB/foto)
+                    </label>
+                    <input
+                        type="file"
+                        wire:model="newPhotos"
+                        multiple
+                        accept="image/jpeg,image/png,image/webp"
+                        capture="environment"
+                        class="block w-full text-xs text-zinc-600 file:mr-2 file:rounded file:border-0 file:bg-zinc-900 file:px-2.5 file:py-1.5 file:text-xs file:font-semibold file:text-white dark:text-zinc-300 dark:file:bg-zinc-100 dark:file:text-zinc-900"
+                    />
+                    @error('newPhotos.*') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
+                    @error('photos') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
+
+                    @if ($photos !== [])
+                        <div class="flex flex-wrap gap-2 pt-1">
+                            @foreach ($photos as $idx => $photoFile)
+                                <div class="relative">
+                                    <img src="{{ $photoFile->temporaryUrl() }}" class="h-14 w-14 rounded object-cover" />
+                                    <button
+                                        type="button"
+                                        wire:click="removePendingPhoto({{ $idx }})"
+                                        class="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-rose-600 text-[10px] text-white"
+                                    >
+                                        &times;
+                                    </button>
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
+                </div>
+
+                <div class="space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">
+                    <label class="block text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        Tambah Video Bukti (Min. 1, Maks. 3 video &bull; 30 MB/video)
+                    </label>
+                    <input
+                        type="file"
+                        wire:model="newVideos"
+                        multiple
+                        accept="video/mp4,video/quicktime,video/webm"
+                        capture="environment"
+                        class="block w-full text-xs text-zinc-600 file:mr-2 file:rounded file:border-0 file:bg-zinc-900 file:px-2.5 file:py-1.5 file:text-xs file:font-semibold file:text-white dark:text-zinc-300 dark:file:bg-zinc-100 dark:file:text-zinc-900"
+                    />
+                    @error('newVideos.*') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
+                    @error('videos') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
+
+                    @if ($videos !== [])
+                        <div class="space-y-1 pt-1">
+                            @foreach ($videos as $idx => $videoFile)
+                                <div class="flex items-center justify-between rounded bg-zinc-100 px-2 py-1 text-xs dark:bg-zinc-800">
+                                    <span class="truncate">{{ $videoFile->getClientOriginalName() }}</span>
+                                    <button type="button" wire:click="removePendingVideo({{ $idx }})" class="ml-2 text-rose-600">Hapus</button>
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
+                </div>
+            </div>
+
+            <div x-show="isUploading" x-cloak class="space-y-1">
+                <div class="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-700">
+                    <div class="h-full bg-emerald-600 transition-all" :style="`width: ${uploadProgress}%`"></div>
+                </div>
+                <div class="text-[11px] text-zinc-500">Mengunggah media... <span x-text="uploadProgress"></span>%</div>
+            </div>
+
+            <x-gps-capture-box title="Koordinat GPS Dokumentasi Item" :autoStart="false" />
+
+            <div class="grid gap-4 sm:grid-cols-2">
+                <flux:input wire:model="status_label" label="Label Kondisi Item (Opsional)" placeholder="Lengkap / Terpasang" />
+                <flux:input wire:model="notes" label="Catatan Item (Opsional)" placeholder="Keterangan tambahan kondisi item" />
+            </div>
+
+            <div class="flex justify-end gap-2 pt-2">
+                <flux:modal.close>
+                    <flux:button variant="filled">Batal</flux:button>
+                </flux:modal.close>
+                <flux:button variant="primary" type="submit" x-bind:disabled="isUploading">
+                    Simpan Dokumentasi Item
+                </flux:button>
+            </div>
+        </form>
+    </flux:modal>
+</div>

@@ -43,6 +43,22 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Volt::route('admin/users', 'admin.users.index')
         ->middleware('permission:users.manage')
         ->name('admin.users.index');
+
+    Volt::route('field-members', 'field-members.index')
+        ->middleware('permission:field-members.manage')
+        ->name('field-members.index');
+
+    Volt::route('attendances', 'attendances.index')
+        ->middleware('permission:attendances.view')
+        ->name('attendances.index');
+
+    Volt::route('activities', 'activities.index')
+        ->middleware('permission:activities.view')
+        ->name('activities.index');
+
+    Volt::route('activities/{activity}', 'activities.show')
+        ->middleware('permission:activities.view')
+        ->name('activities.show');
 });
 
 Route::middleware(['auth'])->group(function () {

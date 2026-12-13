@@ -43,6 +43,7 @@ Tahap 1 berfokus pada *stok barang* (`IN`/`OUT`), sedangkan Tahap 2 beralih ke *
 * Feature test skema/relasi/unique constraint dan CRUD Admin (termasuk proteksi `403`).
 
 ### Sesi 3 (Hari 2, Jam 9–13): Absensi Harian, Kegiatan, Berita Acara PDF & Dokumentasi Item
+**Rincian:** [Sesi 3 - Absensi, Kegiatan, Berita Acara PDF & Dokumentasi Item.md](./Sesi%203%20-%20Absensi%2C%20Kegiatan%2C%20Berita%20Acara%20PDF%20%26%20Dokumentasi%20Item.md)
 * Pembaruan `config/livewire.php` (`temporary_file_upload.rules`) untuk mendukung unggahan **PDF** (`pdf`) selain foto (`jpg,jpeg,png,webp`) dan video (`mp4,mov,webm`).
 * Halaman **Anggota Lapangan** (`/field-members`) khusus Koordinator untuk mengelola anggota tanpa akun login.
 * Halaman **Absensi Harian** (`/attendances`): Koordinator menginput absensi diri sendiri & anggota lapangan (1 foto + GPS); Pengawas menginput absensi diri sendiri (1 foto + GPS) & memeriksa kehadiran titik lokasinya.
