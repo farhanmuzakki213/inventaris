@@ -103,12 +103,16 @@ class MonitoringDashboardAndDownloadTest extends TestCase
         $this->actingAs($pimpinan);
 
         Volt::test('monitoring.index')
+            ->assertSee('Titik Lokasi')
+            ->assertSee('Petugas & Cakupan')
+            ->assertSee('Progres & Absensi')
             ->assertSee('Progres Kesiapan Lokasi')
+            ->assertSee('Pengawas Lapangan')
+            ->assertSee('Koordinator Lapangan')
             ->assertSee('100%')
             ->assertSee('0%')
             ->assertSee('Detail Kegiatan')
             ->assertSee('Unduh ZIP Lokasi')
-            ->assertSee('1/1')
             ->assertDontSee('Pembukaan Ujian CAT Sesi Pagi')
             ->set('locationFilter', (string) $pku2->id)
             ->assertSee('0%')

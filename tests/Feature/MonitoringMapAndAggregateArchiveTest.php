@@ -194,8 +194,8 @@ class MonitoringMapAndAggregateArchiveTest extends TestCase
         Volt::test('monitoring.index')
             ->set('activeTab', 'downloads')
             ->assertSee('Riwayat Unduhan Bukti Terbaru')
-            ->assertSee('location_zip')
-            ->assertSee('event_zip');
+            ->assertSee('ZIP Lokasi')
+            ->assertSee('ZIP Event');
 
         $this->actingAs($ppk);
 

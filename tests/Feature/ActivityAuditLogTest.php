@@ -141,29 +141,22 @@ class ActivityAuditLogTest extends TestCase
             ->assertDontSee('Riwayat Pemeriksaan & Aktivitas (Audit Log)')
             ->assertDontSee('Revisi putaran 1: tanda tangan halaman 2 belum jelas.');
 
-        $this->actingAs($inspektorat);
-        Volt::test('monitoring.index')
-            ->call('openActivityDetail', $activity->id)
+        $this->actingAs($inspektorat)
+            ->get(route('activities.show', $activity))
+            ->assertOk()
             ->assertDontSee('Riwayat Aktivitas & Revisi (Audit Log)')
             ->assertDontSee('Revisi putaran 1: tanda tangan halaman 2 belum jelas.');
 
-        $this->actingAs($pimpinan);
-        Volt::test('monitoring.index')
-            ->call('openActivityDetail', $activity->id)
+        $this->actingAs($pimpinan)
+            ->get(route('activities.show', $activity))
+            ->assertOk()
             ->assertDontSee('Riwayat Aktivitas & Revisi (Audit Log)')
             ->assertDontSee('Revisi putaran 1: tanda tangan halaman 2 belum jelas.');
 
-        // Administrator can inspect full chronological audit timeline in both activities and monitoring modal
+        // Administrator can inspect full chronological audit timeline in activities
         $this->actingAs($admin)
             ->get(route('activities.show', $activity))
             ->assertOk()
-            ->assertSee('Riwayat Aktivitas')
-            ->assertSee('Revisi putaran 1: tanda tangan halaman 2 belum jelas.')
-            ->assertSee('Revisi putaran 2: video item pertama terpotong.');
-
-        $this->actingAs($admin);
-        Volt::test('monitoring.index')
-            ->call('openActivityDetail', $activity->id)
             ->assertSee('Riwayat Aktivitas')
             ->assertSee('Revisi putaran 1: tanda tangan halaman 2 belum jelas.')
             ->assertSee('Revisi putaran 2: video item pertama terpotong.');
