@@ -144,6 +144,11 @@ class DashboardTest extends TestCase
             ->get(route('dashboard'))
             ->assertOk()
             ->assertSee('Dashboard PPK')
+            ->assertSee('Prioritas Pengawasan')
+            ->assertSee('Kegiatan Perlu Perbaikan')
+            ->assertSee('Pengawas Lapangan')
+            ->assertSee('Koordinator Lapangan')
+            ->assertSee(route('activities.show', $revisionActivity))
             ->assertSee('Paket Arsip ZIP Siap Unduh')
             ->assertSee('Kesiapan Dokumen');
 

@@ -196,33 +196,7 @@ class DashboardService
         }
 
         if ($roleName === 'inspektorat') {
-            $attentionActivities = $locationsData
-                ->flatMap(function (array $entry): Collection {
-                    $supervisors = $entry['location']->supervisors->pluck('name')->join(', ') ?: '-';
-                    $coordinators = $entry['location']->coordinators->pluck('name')->join(', ') ?: '-';
-
-                    return $entry['activities']->map(fn (array $row): array => [
-                        ...$row,
-                        'supervisors' => $supervisors,
-                        'coordinators' => $coordinators,
-                    ]);
-                })
-                ->filter(function (array $row): bool {
-                    $status = $row['activity']->status;
-
-                    return in_array($status, [ActivityStatus::NeedsRevision, ActivityStatus::Submitted], true)
-                        || ! $row['summary']['has_pdf'];
-                })
-                ->sortBy(function (array $row): int {
-                    return match ($row['activity']->status) {
-                        ActivityStatus::NeedsRevision => 0,
-                        ActivityStatus::Submitted => 1,
-                        default => 2,
-                    };
-                })
-                ->take(8)
-                ->values();
-
+            $attentionActivities = $this->buildAttentionActivities($locationsData);
             $emptyLocations = $locationSummaries->where('readiness_status', 'empty')->values();
 
             return [
@@ -268,6 +242,8 @@ class DashboardService
             ->where('status', ArchiveExportStatus::Completed)
             ->filter(fn (ArchiveExportJob $job): bool => is_string($job->file_path) && $job->file_path !== '')
             ->values();
+        $attentionActivities = $this->buildAttentionActivities($locationsData);
+        $emptyLocations = $locationSummaries->where('readiness_status', 'empty')->values();
 
         return [
             'roleName' => 'ppk',
@@ -276,6 +252,8 @@ class DashboardService
             'events' => $overview['events'],
             'mapMarkers' => $overview['mapMarkers'],
             'locationSummaries' => $locationSummaries,
+            'attentionActivities' => $attentionActivities,
+            'emptyLocations' => $emptyLocations,
             'completedArchives' => $completedArchives->take(5),
             'kpis' => [
                 [
@@ -304,6 +282,36 @@ class DashboardService
                 ],
             ],
         ];
+    }
+
+    protected function buildAttentionActivities(Collection $locationsData): Collection
+    {
+        return $locationsData
+            ->flatMap(function (array $entry): Collection {
+                $supervisors = $entry['location']->supervisors->pluck('name')->join(', ') ?: '-';
+                $coordinators = $entry['location']->coordinators->pluck('name')->join(', ') ?: '-';
+
+                return $entry['activities']->map(fn (array $row): array => [
+                    ...$row,
+                    'supervisors' => $supervisors,
+                    'coordinators' => $coordinators,
+                ]);
+            })
+            ->filter(function (array $row): bool {
+                $status = $row['activity']->status;
+
+                return in_array($status, [ActivityStatus::NeedsRevision, ActivityStatus::Submitted], true)
+                    || ! $row['summary']['has_pdf'];
+            })
+            ->sortBy(function (array $row): int {
+                return match ($row['activity']->status) {
+                    ActivityStatus::NeedsRevision => 0,
+                    ActivityStatus::Submitted => 1,
+                    default => 2,
+                };
+            })
+            ->take(8)
+            ->values();
     }
 
     /**

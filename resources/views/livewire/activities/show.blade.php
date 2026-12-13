@@ -384,20 +384,12 @@ new #[Layout('components.layouts.app')] class extends Component {
     x-on:livewire-upload-cancel="isUploading = false; uploadProgress = 0"
     x-on:livewire-upload-error="isUploading = false; uploadProgress = 0"
 >
-    <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-            <div class="flex flex-wrap items-center gap-2">
-                <flux:button size="sm" variant="ghost" icon="arrow-left" :href="route('activities.index', ['location' => $activityModel->event_location_id])" wire:navigate>
-                    Kembali
-                </flux:button>
-                <flux:badge size="sm" :color="$activityModel->status->badgeColor()">
-                    {{ $activityModel->status->label() }}
-                </flux:badge>
-            </div>
-            <flux:heading size="xl" class="mt-2">{{ $activityModel->title }}</flux:heading>
-            <flux:subheading>
-                {{ $activityModel->eventLocation?->event?->name }} &bull; {{ $activityModel->eventLocation?->location_name }} &bull; {{ $activityModel->activity_date?->format('d M Y') ?? '-' }}
-            </flux:subheading>
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex items-center gap-3">
+            <flux:button size="sm" variant="ghost" icon="arrow-left" :href="route('activities.index', ['location' => $activityModel->event_location_id])" wire:navigate>
+                Kembali
+            </flux:button>
+            <flux:heading size="lg">Detail Kegiatan</flux:heading>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
@@ -457,17 +449,18 @@ new #[Layout('components.layouts.app')] class extends Component {
         </div>
     @endif
 
-    <!-- Informasi Lokasi, Petugas & Kehadiran Tim Lapangan -->
+    <!-- Informasi Kegiatan, Lokasi, Petugas & Kehadiran Tim Lapangan -->
     <div class="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-                <flux:heading size="lg">Informasi Lokasi, Petugas &amp; Kehadiran Tim</flux:heading>
+        <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                    <flux:heading size="lg">{{ $activityModel->title }}</flux:heading>
+                    <flux:badge size="sm" :color="$activityModel->status->badgeColor()">
+                        {{ $activityModel->status->label() }}
+                    </flux:badge>
+                </div>
                 <p class="text-xs text-zinc-500 dark:text-zinc-400">
-                    @if ($showingLatestAttendances)
-                        Menampilkan catatan kehadiran terbaru di lokasi (belum ada entri pada tanggal {{ $activityModel->activity_date?->format('d M Y') ?? '-' }}).
-                    @else
-                        Ringkasan lokasi, petugas aktif, dan status kehadiran pada tanggal {{ $activityModel->activity_date?->format('d M Y') ?? '-' }}.
-                    @endif
+                    Informasi lengkap kegiatan, lokasi, petugas aktif, dan kehadiran tim lapangan.
                 </p>
             </div>
             @can('attendances.view')
@@ -477,14 +470,39 @@ new #[Layout('components.layouts.app')] class extends Component {
             @endcan
         </div>
 
-        <div class="grid gap-3 rounded-lg bg-zinc-50 p-3.5 text-xs dark:bg-zinc-800/50 sm:grid-cols-2">
+        <div class="grid gap-3 rounded-lg bg-zinc-50 p-3.5 text-xs dark:bg-zinc-800/50 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+                <div class="text-zinc-500 dark:text-zinc-400">Event</div>
+                <div class="mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
+                    {{ $activityModel->eventLocation?->event?->code }} &mdash; {{ $activityModel->eventLocation?->event?->name }}
+                </div>
+            </div>
+            <div>
+                <div class="text-zinc-500 dark:text-zinc-400">Tanggal Kegiatan</div>
+                <div class="mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
+                    {{ $activityModel->activity_date?->format('d M Y') ?? '-' }}
+                </div>
+            </div>
+            <div>
+                <div class="text-zinc-500 dark:text-zinc-400">Dibuat Oleh</div>
+                <div class="mt-0.5 font-medium text-zinc-800 dark:text-zinc-200">
+                    {{ $activityModel->createdBy?->name ?? '-' }}
+                    
+                </div>
+                <div class="text-zinc-500 dark:text-zinc-400">Diperiksa Oleh</div>
+                @if ($activityModel->reviewedBy)
+                <div class="mt-0.5 font-medium text-zinc-800 dark:text-zinc-200">
+                    {{ $activityModel->reviewedBy->name ?? '-'}}
+                </div>
+                @endif
+            </div>
             <div>
                 <div class="text-zinc-500 dark:text-zinc-400">Lokasi</div>
                 <div class="mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
                     {{ $activityModel->eventLocation?->location_code }} &mdash; {{ $activityModel->eventLocation?->location_name }}
                 </div>
             </div>
-            <div>
+            <div class="sm:col-span-2 lg:col-span-2">
                 <div class="text-zinc-500 dark:text-zinc-400">Alamat</div>
                 <div class="mt-0.5 font-medium text-zinc-800 dark:text-zinc-200">
                     {{ $activityModel->eventLocation?->address ?: '-' }}
@@ -496,17 +514,30 @@ new #[Layout('components.layouts.app')] class extends Component {
                     {{ $activityModel->eventLocation?->supervisors->pluck('name')->join(', ') ?: '-' }}
                 </div>
             </div>
-            <div>
+            <div class="sm:col-span-1 lg:col-span-2">
                 <div class="text-zinc-500 dark:text-zinc-400">Koordinator</div>
                 <div class="mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
                     {{ $activityModel->eventLocation?->coordinators->pluck('name')->join(', ') ?: '-' }}
                 </div>
             </div>
+            @if ($activityModel->description)
+                <div class="sm:col-span-2 lg:col-span-3 border-t border-zinc-200/70 pt-2 dark:border-zinc-700/70">
+                    <div class="text-zinc-500 dark:text-zinc-400">Deskripsi Kegiatan</div>
+                    <div class="mt-0.5 text-zinc-800 dark:text-zinc-200">{{ $activityModel->description }}</div>
+                </div>
+            @endif
         </div>
 
         <div>
-            <div class="mb-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                Kehadiran Tim Lapangan &amp; Anggota Aktif ({{ $teamMembers->count() }})
+            <div class="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span class="font-semibold text-zinc-700 dark:text-zinc-300">
+                    Kehadiran Tim Lapangan &amp; Anggota Aktif ({{ $teamMembers->count() }})
+                </span>
+                @if ($showingLatestAttendances)
+                    <span class="text-[11px] text-amber-700 dark:text-amber-400">
+                        Menampilkan catatan kehadiran terbaru di lokasi (belum ada entri pada tanggal {{ $activityModel->activity_date?->format('d M Y') ?? '-' }}).
+                    </span>
+                @endif
             </div>
 
             @if ($teamMembers->isEmpty())

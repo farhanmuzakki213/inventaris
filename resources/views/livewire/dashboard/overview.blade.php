@@ -107,60 +107,15 @@ new class extends Component {
         <!-- Inspektorat: Peta Sebaran + Prioritas Temuan & Revisi + Progres per Titik Lokasi -->
         <x-dashboard.location-map :markers="$mapMarkers" />
 
-        <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                    <flux:heading size="lg">Prioritas Pengawasan &amp; Tindak Lanjut</flux:heading>
-                    <p class="text-xs text-zinc-500 dark:text-zinc-400">
-                        Kegiatan berstatus Revisi, Menunggu Pemeriksaan, atau belum memiliki Berita Acara PDF.
-                    </p>
-                </div>
-                <flux:badge size="sm" color="amber">{{ $attentionActivities->count() }} Item Perlu Perhatian</flux:badge>
-            </div>
-
-            @if ($attentionActivities->isEmpty() && $emptyLocations->isEmpty())
-                <div class="rounded-lg border border-dashed border-emerald-300 bg-emerald-50/40 p-4 text-center text-xs text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/20 dark:text-emerald-300">
-                    Seluruh kegiatan pada filter saat ini sudah lengkap dan disetujui (ACC).
-                </div>
-            @else
-                <div class="space-y-2">
-                    @foreach ($attentionActivities as $row)
-                        @php $act = $row['activity']; @endphp
-                        <div class="flex flex-col gap-2 rounded-lg border border-zinc-200 p-3 text-xs dark:border-zinc-700 sm:flex-row sm:items-center sm:justify-between">
-                            <div class="space-y-1">
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <span class="font-mono font-semibold text-zinc-600 dark:text-zinc-300">{{ $act->eventLocation?->location_code }}</span>
-                                    <span class="font-semibold text-zinc-900 dark:text-zinc-100">{{ $act->title }}</span>
-                                    <flux:badge size="sm" :color="$act->status->badgeColor()">{{ $act->status->label() }}</flux:badge>
-                                    @if (! $row['summary']['has_pdf'])
-                                        <flux:badge size="sm" color="red">PDF Belum Ada</flux:badge>
-                                    @endif
-                                </div>
-                                <div class="text-[11px] text-zinc-500 dark:text-zinc-400">
-                                    <span>Pengawas: <strong class="font-medium text-zinc-700 dark:text-zinc-300">{{ $row['supervisors'] ?? '-' }}</strong></span>
-                                    &bull;
-                                    <span>Koordinator: <strong class="font-medium text-zinc-700 dark:text-zinc-300">{{ $row['coordinators'] ?? '-' }}</strong></span>
-                                    &bull;
-                                    <span>Item: {{ $row['summary']['completed_items'] }}/{{ $row['summary']['total_items'] }}</span>
-                                    @if ($act->status === ActivityStatus::NeedsRevision && $act->review_notes)
-                                        &bull; Catatan Revisi: {{ $act->review_notes }}
-                                    @endif
-                                </div>
-                            </div>
-                            <flux:button size="xs" variant="filled" icon="arrow-top-right-on-square" :href="route('activities.show', $act)" wire:navigate>
-                                Detail Kegiatan
-                            </flux:button>
-                        </div>
-                    @endforeach
-                </div>
-            @endif
-        </div>
+        <x-dashboard.attention-activities-table :activities="$attentionActivities" :empty-locations="$emptyLocations" />
 
         <x-dashboard.location-progress-cards :locations="$locationSummaries" />
 
     @elseif ($roleName === 'ppk')
         <!-- PPK: Peta Sebaran + Kesiapan Arsip Unduhan + Kesiapan Dokumen per Titik Lokasi -->
         <x-dashboard.location-map :markers="$mapMarkers" />
+
+        <x-dashboard.attention-activities-table :activities="$attentionActivities" :empty-locations="$emptyLocations" />
 
         <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
             <div class="flex flex-wrap items-center justify-between gap-2">
