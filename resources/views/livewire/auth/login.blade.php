@@ -15,7 +15,7 @@ new #[Layout('components.layouts.auth')] class extends Component {
 <div class="flex flex-col gap-6">
     <x-auth-header
         title="Pilih Portal Login"
-        description="Masuk melalui endpoint autentikasi sesuai peran Anda"
+        description="Pilih portal masuk sesuai peran Anda"
     />
 
     <x-auth-session-status class="text-center" :status="session('status')" />
@@ -31,8 +31,8 @@ new #[Layout('components.layouts.auth')] class extends Component {
                     <span class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                         {{ $portal['badge'] }}
                     </span>
-                    <span class="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                        /auth/{{ $portalKey }}
+                    <span class="text-xs text-zinc-400 transition group-hover:translate-x-0.5 group-hover:text-zinc-600 dark:text-zinc-500 dark:group-hover:text-zinc-300">
+                        &rarr;
                     </span>
                 </div>
                 <p class="text-xs text-zinc-500 dark:text-zinc-400">

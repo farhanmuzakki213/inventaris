@@ -51,9 +51,7 @@
                             <div class="space-y-2">
                                 <div class="flex items-center justify-between gap-2">
                                     <span class="text-base font-semibold">{{ $portal['badge'] }}</span>
-                                    <span class="rounded bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                                        /auth/{{ $portalKey }}
-                                    </span>
+                                    <span class="text-xs text-zinc-400">&rarr;</span>
                                 </div>
                                 <p class="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
                                     {{ $portal['description'] }}

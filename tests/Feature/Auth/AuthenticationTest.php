@@ -17,12 +17,15 @@ class AuthenticationTest extends TestCase
         $response = $this->get('/login');
 
         $response->assertStatus(200)
-            ->assertSee('/auth/admin')
-            ->assertSee('/auth/pimpinan-bkn')
-            ->assertSee('/auth/inspektorat')
-            ->assertSee('/auth/ppk')
-            ->assertSee('/auth/pengawas')
-            ->assertSee('/auth/koordinator');
+            ->assertSee('Pilih Portal Login')
+            ->assertSee('Administrator')
+            ->assertSee('Pimpinan BKN')
+            ->assertSee('Inspektorat')
+            ->assertSee('PPK')
+            ->assertSee('Pengawas')
+            ->assertSee('Koordinator')
+            ->assertDontSeeText('/auth/admin')
+            ->assertDontSeeText('/auth/koordinator');
     }
 
     public function test_users_can_authenticate_using_their_role_portal_screen(): void
