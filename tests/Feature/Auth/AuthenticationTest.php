@@ -3,6 +3,7 @@
 namespace Tests\Feature\Auth;
 
 use App\Models\User;
+use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Volt\Volt as LivewireVolt;
 use Tests\TestCase;
@@ -11,18 +12,27 @@ class AuthenticationTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_login_screen_can_be_rendered(): void
+    public function test_login_portal_selection_screen_can_be_rendered(): void
     {
         $response = $this->get('/login');
 
-        $response->assertStatus(200);
+        $response->assertStatus(200)
+            ->assertSee('/auth/admin')
+            ->assertSee('/auth/pimpinan-bkn')
+            ->assertSee('/auth/inspektorat')
+            ->assertSee('/auth/ppk')
+            ->assertSee('/auth/pengawas')
+            ->assertSee('/auth/koordinator');
     }
 
-    public function test_users_can_authenticate_using_the_login_screen(): void
+    public function test_users_can_authenticate_using_their_role_portal_screen(): void
     {
-        $user = User::factory()->create();
+        $this->seed(RolePermissionSeeder::class);
 
-        $response = LivewireVolt::test('auth.login')
+        $user = User::factory()->create();
+        $user->assignRole('administrator');
+
+        $response = LivewireVolt::test('auth.portal-login', ['portal' => 'admin'])
             ->set('email', $user->email)
             ->set('password', 'password')
             ->call('login');
@@ -31,26 +41,33 @@ class AuthenticationTest extends TestCase
             ->assertHasNoErrors()
             ->assertRedirect(route('dashboard', absolute: false));
 
-        $this->assertAuthenticated();
+        $this->assertAuthenticatedAs($user);
     }
 
     public function test_users_can_not_authenticate_with_invalid_password(): void
     {
+        $this->seed(RolePermissionSeeder::class);
+
         $user = User::factory()->create();
+        $user->assignRole('koordinator');
 
-        $this->post('/login', [
-            'email' => $user->email,
-            'password' => 'wrong-password',
-        ]);
+        $response = LivewireVolt::test('auth.portal-login', ['portal' => 'koordinator'])
+            ->set('email', $user->email)
+            ->set('password', 'wrong-password')
+            ->call('login');
 
+        $response->assertHasErrors(['email']);
         $this->assertGuest();
     }
 
     public function test_inactive_users_can_not_authenticate_using_the_login_screen(): void
     {
-        $user = User::factory()->inactive()->create();
+        $this->seed(RolePermissionSeeder::class);
 
-        $response = LivewireVolt::test('auth.login')
+        $user = User::factory()->inactive()->create();
+        $user->assignRole('pengawas');
+
+        $response = LivewireVolt::test('auth.portal-login', ['portal' => 'pengawas'])
             ->set('email', $user->email)
             ->set('password', 'password')
             ->call('login');

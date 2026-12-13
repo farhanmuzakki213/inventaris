@@ -10,7 +10,7 @@ use App\Models\MovementEvidence;
 use App\Models\StockMovement;
 use App\Models\User;
 use Carbon\CarbonImmutable;
-use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\LegacyTahap1Seeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -26,7 +26,7 @@ class MovementHistoryAuditTest extends TestCase
     {
         parent::setUp();
 
-        $this->seed(DatabaseSeeder::class);
+        $this->seed(LegacyTahap1Seeder::class);
     }
 
     public function test_guests_redirected_and_history_scopes_by_assigned_locations(): void

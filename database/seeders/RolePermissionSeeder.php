@@ -17,17 +17,18 @@ class RolePermissionSeeder extends Seeder
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         $permissions = [
-            'locations.view',
-            'locations.manage',
-            'items.view',
-            'items.manage',
+            'events.manage',
             'users.view',
             'users.manage',
-            'stocks.view',
-            'movements.view',
-            'movements.create',
-            'movements.adjust',
-            'movements.verify',
+            'field-members.manage',
+            'attendances.view',
+            'attendances.create',
+            'activities.view',
+            'activities.create',
+            'activities.submit',
+            'activities.review',
+            'monitoring.view',
+            'monitoring.download',
         ];
 
         foreach ($permissions as $permission) {
@@ -38,21 +39,40 @@ class RolePermissionSeeder extends Seeder
         }
 
         $rolePermissions = [
-            'super-admin' => $permissions,
-            'location-admin' => [
-                'locations.view',
-                'items.view',
-                'stocks.view',
-                'movements.view',
-                'movements.adjust',
-                'movements.verify',
+            'administrator' => [
+                'events.manage',
+                'users.view',
+                'users.manage',
+                'attendances.view',
+                'activities.view',
+                'monitoring.view',
+                'monitoring.download',
             ],
-            'operator' => [
-                'locations.view',
-                'items.view',
-                'stocks.view',
-                'movements.view',
-                'movements.create',
+            'pimpinan-bkn' => [
+                'monitoring.view',
+                'monitoring.download',
+            ],
+            'inspektorat' => [
+                'monitoring.view',
+                'monitoring.download',
+            ],
+            'ppk' => [
+                'monitoring.view',
+                'monitoring.download',
+            ],
+            'pengawas' => [
+                'attendances.view',
+                'attendances.create',
+                'activities.view',
+                'activities.review',
+            ],
+            'koordinator' => [
+                'field-members.manage',
+                'attendances.view',
+                'attendances.create',
+                'activities.view',
+                'activities.create',
+                'activities.submit',
             ],
         ];
 

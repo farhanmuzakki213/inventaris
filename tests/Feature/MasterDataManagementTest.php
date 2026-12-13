@@ -6,7 +6,7 @@ use App\Models\Item;
 use App\Models\ItemStock;
 use App\Models\Location;
 use App\Models\User;
-use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\LegacyTahap1Seeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Volt\Volt;
 use Tests\TestCase;
@@ -19,7 +19,7 @@ class MasterDataManagementTest extends TestCase
     {
         parent::setUp();
 
-        $this->seed(DatabaseSeeder::class);
+        $this->seed(LegacyTahap1Seeder::class);
     }
 
     public function test_super_admin_can_manage_locations(): void

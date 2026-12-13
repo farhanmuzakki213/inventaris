@@ -13,41 +13,90 @@
 
             <flux:navlist variant="outline">
                 <flux:navlist.group heading="Menu Utama" class="grid">
-                    <flux:navlist.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>Dashboard</flux:navlist.item>
+                    <flux:navlist.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>
+                        Dashboard
+                    </flux:navlist.item>
 
-                    @can('movements.create')
-                        <flux:navlist.item icon="arrows-right-left" :href="route('movements.create')" :current="request()->routeIs('movements.create')" wire:navigate>Catat Transaksi</flux:navlist.item>
-                    @endcan
-
-                    @can('movements.view')
-                        <flux:navlist.item icon="clipboard-document-list" :href="route('movements.index')" :current="request()->routeIs('movements.index')" wire:navigate>Riwayat Transaksi</flux:navlist.item>
-                    @endcan
-
-                    @can('locations.view')
-                        <flux:navlist.item icon="map-pin" :href="route('locations.index')" :current="request()->routeIs('locations.*')" wire:navigate>Master Lokasi</flux:navlist.item>
-                    @endcan
-
-                    @can('items.view')
-                        <flux:navlist.item icon="archive-box" :href="route('items.index')" :current="request()->routeIs('items.*')" wire:navigate>Master Barang</flux:navlist.item>
+                    @can('events.manage')
+                        <flux:navlist.item
+                            icon="calendar-days"
+                            :href="Route::has('admin.events.index') ? route('admin.events.index') : route('dashboard')"
+                            :current="request()->routeIs('admin.events.*')"
+                            wire:navigate
+                        >
+                            Manajemen Event
+                        </flux:navlist.item>
                     @endcan
 
                     @can('users.manage')
-                        <flux:navlist.item icon="users" :href="route('users.index')" :current="request()->routeIs('users.*')" wire:navigate>Pengguna & Lokasi</flux:navlist.item>
+                        <flux:navlist.item
+                            icon="users"
+                            :href="Route::has('admin.users.index') ? route('admin.users.index') : route('dashboard')"
+                            :current="request()->routeIs('admin.users.*')"
+                            wire:navigate
+                        >
+                            Pengguna &amp; Role
+                        </flux:navlist.item>
+                    @endcan
+
+                    @can('field-members.manage')
+                        <flux:navlist.item
+                            icon="user-group"
+                            :href="Route::has('field-members.index') ? route('field-members.index') : route('dashboard')"
+                            :current="request()->routeIs('field-members.*')"
+                            wire:navigate
+                        >
+                            Anggota Lapangan
+                        </flux:navlist.item>
+                    @endcan
+
+                    @can('attendances.view')
+                        <flux:navlist.item
+                            icon="camera"
+                            :href="Route::has('attendances.index') ? route('attendances.index') : route('dashboard')"
+                            :current="request()->routeIs('attendances.*')"
+                            wire:navigate
+                        >
+                            Absensi Harian
+                        </flux:navlist.item>
+                    @endcan
+
+                    @can('activities.view')
+                        <flux:navlist.item
+                            icon="clipboard-document-check"
+                            :href="Route::has('activities.index') ? route('activities.index') : route('dashboard')"
+                            :current="request()->routeIs('activities.*')"
+                            wire:navigate
+                        >
+                            Kegiatan &amp; Dokumentasi
+                        </flux:navlist.item>
+                    @endcan
+
+                    @can('activities.review')
+                        <flux:navlist.item
+                            icon="document-check"
+                            :href="Route::has('reviews.index') ? route('reviews.index') : route('dashboard')"
+                            :current="request()->routeIs('reviews.*')"
+                            wire:navigate
+                        >
+                            Pemeriksaan Pengawas
+                        </flux:navlist.item>
+                    @endcan
+
+                    @can('monitoring.view')
+                        <flux:navlist.item
+                            icon="chart-bar"
+                            :href="Route::has('monitoring.index') ? route('monitoring.index') : route('dashboard')"
+                            :current="request()->routeIs('monitoring.*')"
+                            wire:navigate
+                        >
+                            Monitoring &amp; Unduhan
+                        </flux:navlist.item>
                     @endcan
                 </flux:navlist.group>
             </flux:navlist>
 
             <flux:spacer />
-
-            <!-- <flux:navlist variant="outline">
-                <flux:navlist.item icon="folder-git-2" href="https://github.com/laravel/livewire-starter-kit" target="_blank">
-                    Repository
-                </flux:navlist.item>
-
-                <flux:navlist.item icon="book-open-text" href="https://laravel.com/docs/starter-kits" target="_blank">
-                    Documentation
-                </flux:navlist.item>
-            </flux:navlist> -->
 
             <!-- Desktop User Menu -->
             <flux:dropdown position="bottom" align="start">
@@ -72,6 +121,9 @@
                                 <div class="grid flex-1 text-left text-sm leading-tight">
                                     <span class="truncate font-semibold">{{ auth()->user()->name }}</span>
                                     <span class="truncate text-xs">{{ auth()->user()->email }}</span>
+                                    <span class="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                                        {{ auth()->user()->roles->pluck('name')->join(', ') ?: 'tanpa-role' }}
+                                    </span>
                                 </div>
                             </div>
                         </div>

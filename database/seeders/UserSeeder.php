@@ -2,7 +2,6 @@
 
 namespace Database\Seeders;
 
-use App\Models\Location;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
@@ -16,32 +15,46 @@ class UserSeeder extends Seeder
     {
         $users = [
             [
-                'name' => 'Super Admin',
-                'email' => 'superadmin@inventaris.test',
+                'name' => 'Administrator',
+                'email' => 'admin@event.test',
                 'is_active' => true,
-                'role' => 'super-admin',
-                'location_codes' => [],
+                'role' => 'administrator',
             ],
             [
-                'name' => 'Admin Lokasi',
-                'email' => 'pic@inventaris.test',
+                'name' => 'Pimpinan BKN',
+                'email' => 'pimpinan@event.test',
                 'is_active' => true,
-                'role' => 'location-admin',
-                'location_codes' => ['GDG-JKT', 'CBG-BDG'],
+                'role' => 'pimpinan-bkn',
             ],
             [
-                'name' => 'Operator Lapangan',
-                'email' => 'operator@inventaris.test',
+                'name' => 'Tim Inspektorat',
+                'email' => 'inspektorat@event.test',
                 'is_active' => true,
-                'role' => 'operator',
-                'location_codes' => ['GDG-JKT'],
+                'role' => 'inspektorat',
             ],
             [
-                'name' => 'Akun Nonaktif',
-                'email' => 'inactive@inventaris.test',
+                'name' => 'Pejabat Pembuat Komitmen (PPK)',
+                'email' => 'ppk@event.test',
+                'is_active' => true,
+                'role' => 'ppk',
+            ],
+            [
+                'name' => 'Pengawas Lapangan',
+                'email' => 'pengawas@event.test',
+                'is_active' => true,
+                'role' => 'pengawas',
+            ],
+            [
+                'name' => 'Koordinator Lapangan',
+                'email' => 'koordinator@event.test',
+                'is_active' => true,
+                'role' => 'koordinator',
+            ],
+            [
+                'name' => 'Akun Event Nonaktif',
+                'email' => 'inactive.event@event.test',
                 'is_active' => false,
-                'role' => 'operator',
-                'location_codes' => ['GDG-JKT'],
+                'role' => 'koordinator',
             ],
         ];
 
@@ -57,16 +70,6 @@ class UserSeeder extends Seeder
             );
 
             $user->syncRoles([$userData['role']]);
-
-            if ($userData['location_codes'] !== []) {
-                $locationIds = Location::query()
-                    ->whereIn('code', $userData['location_codes'])
-                    ->pluck('id');
-
-                if ($locationIds->isNotEmpty()) {
-                    $user->locations()->sync($locationIds);
-                }
-            }
         }
     }
 }

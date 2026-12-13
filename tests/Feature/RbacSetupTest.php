@@ -14,69 +14,98 @@ class RbacSetupTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_database_seeder_creates_roles_permissions_and_test_users_idempotently(): void
+    public function test_database_seeder_creates_six_roles_permissions_and_test_users_idempotently(): void
     {
         $this->seed(DatabaseSeeder::class);
         $this->seed(DatabaseSeeder::class);
 
-        $this->assertSame(3, Role::count());
-        $this->assertSame(11, Permission::count());
-        $this->assertSame(4, User::count());
+        $this->assertSame(6, Role::count());
+        $this->assertSame(12, Permission::count());
+        $this->assertSame(7, User::count());
+        $this->assertSame(6, User::active()->count());
 
-        $superAdmin = User::where('email', 'superadmin@inventaris.test')->firstOrFail();
-        $pic = User::where('email', 'pic@inventaris.test')->firstOrFail();
-        $operator = User::where('email', 'operator@inventaris.test')->firstOrFail();
-        $inactive = User::where('email', 'inactive@inventaris.test')->firstOrFail();
+        $admin = User::where('email', 'admin@event.test')->firstOrFail();
+        $pimpinan = User::where('email', 'pimpinan@event.test')->firstOrFail();
+        $inspektorat = User::where('email', 'inspektorat@event.test')->firstOrFail();
+        $ppk = User::where('email', 'ppk@event.test')->firstOrFail();
+        $pengawas = User::where('email', 'pengawas@event.test')->firstOrFail();
+        $koordinator = User::where('email', 'koordinator@event.test')->firstOrFail();
+        $inactive = User::where('email', 'inactive.event@event.test')->firstOrFail();
 
-        $this->assertTrue($superAdmin->is_active);
-        $this->assertTrue($superAdmin->hasRole('super-admin'));
-        $this->assertTrue($superAdmin->can('locations.manage'));
-        $this->assertTrue($superAdmin->can('movements.create'));
+        $this->assertTrue($admin->is_active);
+        $this->assertTrue($admin->hasRole('administrator'));
+        $this->assertTrue($admin->can('events.manage'));
+        $this->assertTrue($admin->can('users.manage'));
+        $this->assertTrue($admin->can('monitoring.view'));
+        $this->assertFalse($admin->can('activities.review'));
+        $this->assertFalse($admin->can('activities.create'));
 
-        $this->assertTrue($pic->is_active);
-        $this->assertTrue($pic->hasRole('location-admin'));
-        $this->assertTrue($pic->can('movements.adjust'));
-        $this->assertTrue($pic->can('movements.verify'));
-        $this->assertFalse($pic->can('locations.manage'));
-        $this->assertFalse($pic->can('movements.create'));
+        foreach ([$pimpinan, $inspektorat, $ppk] as $monitorUser) {
+            $this->assertTrue($monitorUser->is_active);
+            $this->assertTrue($monitorUser->can('monitoring.view'));
+            $this->assertTrue($monitorUser->can('monitoring.download'));
+            $this->assertFalse($monitorUser->can('events.manage'));
+            $this->assertFalse($monitorUser->can('activities.create'));
+            $this->assertFalse($monitorUser->can('activities.review'));
+        }
 
-        $this->assertTrue($operator->is_active);
-        $this->assertTrue($operator->hasRole('operator'));
-        $this->assertTrue($operator->can('movements.create'));
-        $this->assertFalse($operator->can('movements.adjust'));
-        $this->assertFalse($operator->can('locations.manage'));
+        $this->assertTrue($pimpinan->hasRole('pimpinan-bkn'));
+        $this->assertTrue($inspektorat->hasRole('inspektorat'));
+        $this->assertTrue($ppk->hasRole('ppk'));
+
+        $this->assertTrue($pengawas->is_active);
+        $this->assertTrue($pengawas->hasRole('pengawas'));
+        $this->assertTrue($pengawas->can('attendances.create'));
+        $this->assertTrue($pengawas->can('attendances.view'));
+        $this->assertTrue($pengawas->can('activities.review'));
+        $this->assertFalse($pengawas->can('activities.create'));
+        $this->assertFalse($pengawas->can('events.manage'));
+
+        $this->assertTrue($koordinator->is_active);
+        $this->assertTrue($koordinator->hasRole('koordinator'));
+        $this->assertTrue($koordinator->can('field-members.manage'));
+        $this->assertTrue($koordinator->can('attendances.create'));
+        $this->assertTrue($koordinator->can('activities.create'));
+        $this->assertTrue($koordinator->can('activities.submit'));
+        $this->assertFalse($koordinator->can('activities.review'));
+        $this->assertFalse($koordinator->can('events.manage'));
 
         $this->assertFalse($inactive->is_active);
-        $this->assertTrue($inactive->hasRole('operator'));
-        $this->assertSame(3, User::active()->count());
+        $this->assertTrue($inactive->hasRole('koordinator'));
     }
 
     public function test_spatie_role_and_permission_middleware_protects_routes(): void
     {
         $this->seed(DatabaseSeeder::class);
 
-        Route::middleware(['web', 'auth', 'permission:locations.manage'])
-            ->get('/_test/locations-manage', fn () => 'ok');
+        Route::middleware(['web', 'auth', 'permission:events.manage'])
+            ->get('/_test/events-manage', fn () => 'ok');
 
-        Route::middleware(['web', 'auth', 'permission:movements.create'])
-            ->get('/_test/movements-create', fn () => 'ok');
+        Route::middleware(['web', 'auth', 'permission:activities.review'])
+            ->get('/_test/activities-review', fn () => 'ok');
 
-        Route::middleware(['web', 'auth', 'role:super-admin|location-admin'])
-            ->get('/_test/admin-only', fn () => 'ok');
+        Route::middleware(['web', 'auth', 'permission:activities.create'])
+            ->get('/_test/activities-create', fn () => 'ok');
 
-        $superAdmin = User::where('email', 'superadmin@inventaris.test')->firstOrFail();
-        $pic = User::where('email', 'pic@inventaris.test')->firstOrFail();
-        $operator = User::where('email', 'operator@inventaris.test')->firstOrFail();
+        Route::middleware(['web', 'auth', 'role:pimpinan-bkn|inspektorat|ppk'])
+            ->get('/_test/monitoring-exec', fn () => 'ok');
 
-        $this->actingAs($superAdmin)->get('/_test/locations-manage')->assertOk();
-        $this->actingAs($pic)->get('/_test/locations-manage')->assertForbidden();
-        $this->actingAs($operator)->get('/_test/locations-manage')->assertForbidden();
+        $admin = User::where('email', 'admin@event.test')->firstOrFail();
+        $pimpinan = User::where('email', 'pimpinan@event.test')->firstOrFail();
+        $pengawas = User::where('email', 'pengawas@event.test')->firstOrFail();
+        $koordinator = User::where('email', 'koordinator@event.test')->firstOrFail();
 
-        $this->actingAs($operator)->get('/_test/movements-create')->assertOk();
-        $this->actingAs($pic)->get('/_test/movements-create')->assertForbidden();
+        $this->actingAs($admin)->get('/_test/events-manage')->assertOk();
+        $this->actingAs($pengawas)->get('/_test/events-manage')->assertForbidden();
+        $this->actingAs($koordinator)->get('/_test/events-manage')->assertForbidden();
 
-        $this->actingAs($superAdmin)->get('/_test/admin-only')->assertOk();
-        $this->actingAs($pic)->get('/_test/admin-only')->assertOk();
-        $this->actingAs($operator)->get('/_test/admin-only')->assertForbidden();
+        $this->actingAs($pengawas)->get('/_test/activities-review')->assertOk();
+        $this->actingAs($koordinator)->get('/_test/activities-review')->assertForbidden();
+
+        $this->actingAs($koordinator)->get('/_test/activities-create')->assertOk();
+        $this->actingAs($pengawas)->get('/_test/activities-create')->assertForbidden();
+
+        $this->actingAs($pimpinan)->get('/_test/monitoring-exec')->assertOk();
+        $this->actingAs($koordinator)->get('/_test/monitoring-exec')->assertForbidden();
     }
 }

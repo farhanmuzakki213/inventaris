@@ -1,182 +1,139 @@
 <?php
 
-use App\Models\Item;
-use App\Models\ItemStock;
-use App\Models\StockMovement;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Volt\Component;
 
 new class extends Component {
-    public string $locationFilter = '';
-
-    public string $search = '';
-
-    public function mount(): void
-    {
-        $accessibleLocations = Auth::user()->accessibleLocations(onlyActive: true)->orderBy('name')->get();
-
-        if ($accessibleLocations->count() === 1) {
-            $this->locationFilter = (string) $accessibleLocations->first()->id;
-        }
-    }
-
     public function with(): array
     {
         $user = Auth::user();
-        $accessibleLocations = $user->accessibleLocations()->orderBy('name')->get();
-        $accessibleIds = $accessibleLocations->pluck('id');
+        $roleName = $user?->roles->first()?->name ?? '-';
 
-        $selectedLocationId = $this->locationFilter !== '' && $accessibleIds->contains((int) $this->locationFilter)
-            ? (int) $this->locationFilter
-            : null;
+        $roleGuides = [
+            'administrator' => [
+                'label' => 'Administrator',
+                'summary' => 'Kelola event, titik lokasi event, penugasan Koordinator & Pengawas, daftar item per titik lokasi, serta manajemen akun & role.',
+                'tasks' => [
+                    'Membuat data Event dan Titik Lokasi Event (Sesi 2)',
+                    'Menetapkan daftar item wajib per titik lokasi (Sesi 2)',
+                    'Menugaskan Koordinator dan Pengawas pada tiap titik lokasi (Sesi 2)',
+                    'Mengelola akun pengguna dan peran RBAC (Sesi 2)',
+                ],
+            ],
+            'pimpinan-bkn' => [
+                'label' => 'Pimpinan BKN',
+                'summary' => 'Pantau progres absensi harian, kelengkapan dokumentasi item, dan status Berita Acara & ACC per titik lokasi serta unduh rekap.',
+                'tasks' => [
+                    'Melihat ringkasan progres per titik lokasi event (Sesi 4)',
+                    'Memantau progres absensi harian Pengawas, Koordinator, dan anggota lapangan (Sesi 4)',
+                    'Mengunduh berkas foto, video, dan Berita Acara PDF atau paket ZIP (Sesi 4)',
+                ],
+            ],
+            'inspektorat' => [
+                'label' => 'Inspektorat',
+                'summary' => 'Audit menyeluruh progres absensi, dokumentasi item (foto/video/GPS), dan Berita Acara ACC per titik lokasi beserta unduhan bukti.',
+                'tasks' => [
+                    'Meninjau progres kelengkapan bukti per titik lokasi (Sesi 4)',
+                    'Memverifikasi kesesuaian status ACC kegiatan (Sesi 4)',
+                    'Mengunduh bukti foto, video, Berita Acara PDF, atau arsip ZIP (Sesi 4)',
+                ],
+            ],
+            'ppk' => [
+                'label' => 'PPK',
+                'summary' => 'Pantau kesiapan dan kelengkapan dokumentasi kegiatan serta Berita Acara ACC di seluruh titik lokasi event beserta unduhan data.',
+                'tasks' => [
+                    'Memantau status dokumentasi item dan Berita Acara tiap kegiatan (Sesi 4)',
+                    'Melihat rekap kehadiran per titik lokasi (Sesi 4)',
+                    'Mengunduh berkas Berita Acara PDF dan dokumentasi kegiatan (Sesi 4)',
+                ],
+            ],
+            'pengawas' => [
+                'label' => 'Pengawas',
+                'summary' => 'Catat absensi harian mandiri (1 foto + GPS), periksa kehadiran tim lapangan, dan lakukan pemeriksaan Berita Acara PDF serta ACC/Revisi.',
+                'tasks' => [
+                    'Input absensi harian mandiri dengan 1 foto dan koordinat GPS (Sesi 3)',
+                    'Memeriksa absensi Koordinator dan anggota lapangan pada lokasi tugas (Sesi 3)',
+                    'Memeriksa Berita Acara PDF terhadap dokumentasi seluruh item lalu ACC atau Revisi (Sesi 4)',
+                ],
+            ],
+            'koordinator' => [
+                'label' => 'Koordinator',
+                'summary' => 'Kelola anggota lapangan, catat absensi harian diri sendiri & tim (1 foto + GPS), buat kegiatan, unggah dokumentasi item & Berita Acara PDF.',
+                'tasks' => [
+                    'Mengelola daftar anggota lapangan tanpa akun login (Sesi 3)',
+                    'Input absensi harian diri sendiri dan anggota lapangan dengan foto + GPS (Sesi 3)',
+                    'Membuat kegiatan, mengunggah dokumentasi seluruh item (min. 1 foto + 1 video + GPS), dan Berita Acara PDF (Sesi 3)',
+                    'Memperbaiki kegiatan berstatus Revisi dan mengajukan ulang ke Pengawas (Sesi 4)',
+                ],
+            ],
+        ];
 
-        $scopedLocationIds = $selectedLocationId ? collect([$selectedLocationId]) : $accessibleIds;
-        $searchTerm = mb_strtolower(trim($this->search));
-
-        $stocks = ItemStock::query()
-            ->with(['location', 'item'])
-            ->whereIn('location_id', $scopedLocationIds)
-            ->when($searchTerm !== '', function (Builder $query) use ($searchTerm): void {
-                $like = "%{$searchTerm}%";
-                $query->whereHas('item', function (Builder $itemQuery) use ($like): void {
-                    $itemQuery->whereRaw('LOWER(sku) LIKE ?', [$like])
-                        ->orWhereRaw('LOWER(name) LIKE ?', [$like]);
-                });
-            })
-            ->orderBy('location_id')
-            ->orderByDesc('updated_at')
-            ->limit(25)
-            ->get();
+        $guide = $roleGuides[$roleName] ?? [
+            'label' => $roleName,
+            'summary' => 'Selamat datang di Sistem Monitoring Kegiatan & Dokumentasi Item Event Multi-Lokasi.',
+            'tasks' => [
+                'Akun Anda belum memiliki peran Tahap 2 yang aktif. Hubungi Administrator.',
+            ],
+        ];
 
         return [
-            'roleName' => $user->roles->first()?->name ?? '-',
-            'accessibleLocations' => $accessibleLocations,
-            'stocks' => $stocks,
-            'totalAccessibleLocations' => $accessibleLocations->where('is_active', true)->count(),
-            'totalMasterItems' => Item::count(),
-            'totalStockRows' => ItemStock::whereIn('location_id', $scopedLocationIds)->where('quantity', '>', 0)->count(),
-            'totalMovements' => StockMovement::whereIn('location_id', $scopedLocationIds)->count(),
+            'roleName' => $roleName,
+            'guide' => $guide,
+            'permissions' => $user?->getAllPermissions()->pluck('name')->sort()->values() ?? collect(),
+            'portalKey' => session('auth_portal'),
         ];
     }
 }; ?>
 
 <div class="space-y-6">
-    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-            <flux:heading size="xl">Ringkasan Stok per Lokasi</flux:heading>
+            <flux:heading size="xl">Dashboard {{ $guide['label'] }}</flux:heading>
             <flux:subheading>
-                Halo, {{ auth()->user()->name }} (<span class="font-medium">{{ $roleName }}</span>). Pantau ketersediaan stok pada lokasi yang ditugaskan.
+                Halo, {{ auth()->user()->name }} (<span class="font-medium">{{ $roleName }}</span>). {{ $guide['summary'] }}
             </flux:subheading>
         </div>
 
-        <div class="flex flex-wrap gap-2">
-            @can('movements.create')
-                <flux:button variant="primary" size="sm" icon="plus" :href="route('movements.create')" wire:navigate>
-                    Catat Transaksi
-                </flux:button>
-            @endcan
-            @can('movements.view')
-                <flux:button variant="filled" size="sm" icon="clipboard-document-list" :href="route('movements.index')" wire:navigate>
-                    Riwayat Transaksi
-                </flux:button>
-            @endcan
-            @can('locations.view')
-                <flux:button variant="filled" size="sm" :href="route('locations.index')" wire:navigate>
-                    Master Lokasi
-                </flux:button>
-            @endcan
-            @can('items.view')
-                <flux:button variant="filled" size="sm" :href="route('items.index')" wire:navigate>
-                    Master Barang
-                </flux:button>
-            @endcan
-            @can('users.manage')
-                <flux:button variant="filled" size="sm" :href="route('users.index')" wire:navigate>
-                    Kelola Pengguna
-                </flux:button>
-            @endcan
+        <div class="flex flex-wrap items-center gap-2">
+            <flux:badge size="sm" color="zinc">Role: {{ $roleName }}</flux:badge>
+            @if ($portalKey)
+                <flux:badge size="sm" color="emerald">Portal: /auth/{{ $portalKey }}</flux:badge>
+            @endif
         </div>
     </div>
 
-    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div class="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900">
-            <div class="text-xs font-medium text-zinc-500 dark:text-zinc-400">Lokasi Aktif Terakses</div>
-            <div class="mt-2 text-2xl font-semibold text-zinc-900 dark:text-zinc-100">{{ $totalAccessibleLocations }}</div>
-        </div>
-        <div class="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900">
-            <div class="text-xs font-medium text-zinc-500 dark:text-zinc-400">Master Barang (SKU)</div>
-            <div class="mt-2 text-2xl font-semibold text-zinc-900 dark:text-zinc-100">{{ $totalMasterItems }}</div>
-        </div>
-        <div class="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900">
-            <div class="text-xs font-medium text-zinc-500 dark:text-zinc-400">Item Berstok (&gt; 0)</div>
-            <div class="mt-2 text-2xl font-semibold text-zinc-900 dark:text-zinc-100">{{ $totalStockRows }}</div>
-        </div>
-        <div class="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900">
-            <div class="text-xs font-medium text-zinc-500 dark:text-zinc-400">Riwayat Transaksi</div>
-            <div class="mt-2 text-2xl font-semibold text-zinc-900 dark:text-zinc-100">{{ $totalMovements }}</div>
-        </div>
-    </div>
+    <div class="grid gap-4 lg:grid-cols-3">
+        <div class="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900 lg:col-span-2">
+            <flux:heading size="lg">Alur Kerja &amp; Wewenang Peran</flux:heading>
+            <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                Daftar tugas utama yang tersedia untuk peran {{ $guide['label'] }} pada Tahap 2:
+            </p>
 
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div class="w-full sm:w-64">
-            <flux:select wire:model.live="locationFilter">
-                <option value="">Semua Lokasi Terakses</option>
-                @foreach ($accessibleLocations as $location)
-                    <option value="{{ $location->id }}">{{ $location->code }} — {{ $location->name }}</option>
+            <ul class="mt-4 space-y-2.5 text-sm text-zinc-700 dark:text-zinc-300">
+                @foreach ($guide['tasks'] as $index => $task)
+                    <li class="flex items-start gap-2.5">
+                        <span class="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-xs font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                            {{ $index + 1 }}
+                        </span>
+                        <span>{{ $task }}</span>
+                    </li>
                 @endforeach
-            </flux:select>
+            </ul>
         </div>
-        <div class="flex-1">
-            <flux:input
-                wire:model.live.debounce.300ms="search"
-                icon="magnifying-glass"
-                placeholder="Cari SKU atau nama barang pada saldo stok..."
-            />
-        </div>
-    </div>
 
-    <div class="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900">
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-zinc-200 text-sm dark:divide-zinc-700">
-                <thead class="bg-zinc-50 text-left text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:bg-zinc-800/60 dark:text-zinc-400">
-                    <tr>
-                        <th class="px-4 py-3">Lokasi</th>
-                        <th class="px-4 py-3">SKU</th>
-                        <th class="px-4 py-3">Nama Barang</th>
-                        <th class="px-4 py-3 text-right">Saldo Stok</th>
-                        <th class="px-4 py-3">Satuan</th>
-                        <th class="px-4 py-3">Terakhir Diperbarui</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-zinc-200 dark:divide-zinc-800">
-                    @forelse ($stocks as $stock)
-                        <tr wire:key="stock-{{ $stock->id }}" class="hover:bg-zinc-50/70 dark:hover:bg-zinc-800/40">
-                            <td class="px-4 py-3">
-                                <span class="font-mono text-xs font-semibold">{{ $stock->location?->code }}</span>
-                                <span class="text-zinc-600 dark:text-zinc-300"> — {{ $stock->location?->name }}</span>
-                            </td>
-                            <td class="px-4 py-3 font-mono text-xs font-semibold">{{ $stock->item?->sku }}</td>
-                            <td class="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">{{ $stock->item?->name }}</td>
-                            <td class="px-4 py-3 text-right font-mono font-semibold text-zinc-900 dark:text-zinc-100">
-                                {{ number_format((float) $stock->quantity, 2, ',', '.') }}
-                            </td>
-                            <td class="px-4 py-3">
-                                <flux:badge size="sm" color="zinc">{{ $stock->item?->unit }}</flux:badge>
-                            </td>
-                            <td class="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">
-                                {{ $stock->updated_at?->format('d M Y H:i') ?? '-' }}
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="6" class="px-4 py-8 text-center text-zinc-500 dark:text-zinc-400">
-                                Belum ada saldo stok pada lokasi terpilih. Silakan catat transaksi barang masuk untuk mulai mengisi stok.
-                            </td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
+        <div class="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
+            <flux:heading size="lg">Hak Akses Aktif</flux:heading>
+            <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                Permission yang terikat pada akun Anda saat ini:
+            </p>
+
+            <div class="mt-4 flex flex-wrap gap-1.5">
+                @forelse ($permissions as $permission)
+                    <flux:badge size="sm" color="zinc">{{ $permission }}</flux:badge>
+                @empty
+                    <span class="text-xs text-zinc-500 dark:text-zinc-400">Belum ada permission.</span>
+                @endforelse
+            </div>
         </div>
     </div>
 </div>

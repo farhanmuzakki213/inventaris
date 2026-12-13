@@ -8,15 +8,15 @@ Route::middleware('guest')->group(function () {
     Volt::route('login', 'auth.login')
         ->name('login');
 
-    Volt::route('register', 'auth.register')
-        ->name('register');
+    Volt::route('auth/{portal}', 'auth.portal-login')
+        ->whereIn('portal', array_keys(config('auth_portals.portals', [])))
+        ->name('auth.portal.login');
 
     Volt::route('forgot-password', 'auth.forgot-password')
         ->name('password.request');
 
     Volt::route('reset-password/{token}', 'auth.reset-password')
         ->name('password.reset');
-
 });
 
 Route::middleware('auth')->group(function () {

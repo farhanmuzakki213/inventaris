@@ -12,10 +12,16 @@ class Logout
      */
     public function __invoke()
     {
+        $portal = Session::get('auth_portal');
+
         Auth::guard('web')->logout();
 
         Session::invalidate();
         Session::regenerateToken();
+
+        if (is_string($portal) && array_key_exists($portal, config('auth_portals.portals', []))) {
+            return redirect()->route('auth.portal.login', ['portal' => $portal]);
+        }
 
         return redirect('/');
     }

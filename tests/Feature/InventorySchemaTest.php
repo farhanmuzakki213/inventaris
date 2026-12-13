@@ -10,7 +10,7 @@ use App\Models\Location;
 use App\Models\MovementEvidence;
 use App\Models\StockMovement;
 use App\Models\User;
-use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\LegacyTahap1Seeder;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -49,7 +49,7 @@ class InventorySchemaTest extends TestCase
 
     public function test_stock_movement_supports_multiple_image_and_video_evidences(): void
     {
-        $this->seed(DatabaseSeeder::class);
+        $this->seed(LegacyTahap1Seeder::class);
 
         $location = Location::where('code', 'GDG-JKT')->firstOrFail();
         $item = Item::where('sku', 'BRG-001')->firstOrFail();
@@ -100,7 +100,7 @@ class InventorySchemaTest extends TestCase
 
     public function test_user_accessible_locations_scope_by_role_and_assignment(): void
     {
-        $this->seed(DatabaseSeeder::class);
+        $this->seed(LegacyTahap1Seeder::class);
 
         $superAdmin = User::where('email', 'superadmin@inventaris.test')->firstOrFail();
         $pic = User::where('email', 'pic@inventaris.test')->firstOrFail();
