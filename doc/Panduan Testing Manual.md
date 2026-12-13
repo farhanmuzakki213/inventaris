@@ -59,10 +59,11 @@ Data uji dibuat melalui [ManualTestSeeder.php](../database/seeders/ManualTestSee
 3. **Anggota Lapangan & Absensi (`/field-members`, `/attendances`):** Login `koordinator@event.test`, rekam absensi di `SBY-01` memakai `foto-absensi-3.jpg` + GPS.
 4. **Dokumentasi, Upload Sampel & Revisi (`/activities`):**
    * Login `koordinator2@event.test` → buka kegiatan **`needs_revision`** atau **`draft`** di `PKU-02`, unggah berkas dari `storage/app/manual-test-samples/` lalu ajukan.
-   * Buka kegiatan **`approved`** di `PKU-01` sebagai `koordinator@event.test` untuk mengecek timeline **2 putaran revisi**.
+   * Login `admin@event.test` → buka kegiatan **`approved`** di `PKU-01` untuk mengecek timeline **Riwayat Aktivitas & Revisi (Audit Log)** 2 putaran revisi (khusus Admin).
 5. **Pemeriksaan Pengawas (`/reviews`):** Login `pengawas@event.test` → cek isolasi lokasi (tidak bisa akses `JKT-01`), lakukan **ACC** / **Minta Revisi** pada kegiatan `PKU-02`.
 6. **Monitoring, Peta Interaktif & ZIP Agregat (`/monitoring`):**
    * Login `pimpinan@event.test` / `inspektorat@event.test` / `ppk@event.test`.
    * Verifikasi marker peta (**1 Hijau**, **2 Biru**, **1 Merah**), klik marker → **Fokus Lokasi**.
-   * Cek modal **Lihat Bukti** (foto, video MP4, pratinjau PDF, & timeline audit log).
-   * Uji **Unduh ZIP Lokasi**, **Unduh ZIP Event**, tombol **Proses Sekarang** pada antrean `EV-CPNS-2026`, **Unduh ZIP** pada `PKU-01`, serta tabel **Riwayat Unduhan Bukti Terbaru**.
+   * Cek modal **Lihat Bukti** (foto, video MP4, pratinjau PDF) — pastikan timeline audit log tidak tampil untuk non-Admin.
+   * Uji **Unduh ZIP Lokasi**, **Unduh ZIP Event**, tombol **Proses Sekarang** pada antrean `EV-CPNS-2026`, serta **Unduh ZIP** pada `PKU-01`.
+   * Login `admin@event.test` → buka `/monitoring` untuk memverifikasi **Riwayat Aktivitas & Revisi (Audit Log)** di modal bukti dan tabel **Riwayat Unduhan Bukti Terbaru** (khusus Admin).

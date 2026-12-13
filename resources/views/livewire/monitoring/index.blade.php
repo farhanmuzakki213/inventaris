@@ -122,6 +122,7 @@ new #[Layout('components.layouts.app')] class extends Component {
         ActivityDocumentationService $documentationService,
     ): array {
         $user = Auth::user();
+        $canViewAdminAuditLogs = (bool) $user?->hasRole('administrator');
         $eventId = $this->eventFilter !== '' ? (int) $this->eventFilter : null;
         $locationId = $this->locationFilter !== '' ? (int) $this->locationFilter : null;
 
@@ -137,17 +138,22 @@ new #[Layout('components.layouts.app')] class extends Component {
         $selectedDocsByItemId = collect();
 
         if ($this->selectedActivityId !== null) {
+            $relations = [
+                'eventLocation.event',
+                'eventLocation.items',
+                'createdBy',
+                'reviewedBy',
+                'documentations.media',
+                'documentations.imageMedia',
+                'documentations.videoMedia',
+            ];
+
+            if ($canViewAdminAuditLogs) {
+                $relations[] = 'auditLogs.actor.roles';
+            }
+
             $selectedActivity = Activity::query()
-                ->with([
-                    'eventLocation.event',
-                    'eventLocation.items',
-                    'createdBy',
-                    'reviewedBy',
-                    'auditLogs.actor.roles',
-                    'documentations.media',
-                    'documentations.imageMedia',
-                    'documentations.videoMedia',
-                ])
+                ->with($relations)
                 ->find($this->selectedActivityId);
 
             if ($selectedActivity && $user->hasAccessToEventLocation($selectedActivity->event_location_id)) {
@@ -174,6 +180,7 @@ new #[Layout('components.layouts.app')] class extends Component {
             'mapMarkers' => $mapMarkers,
             'recentArchiveJobs' => $overview['recentArchiveJobs'],
             'recentDownloadLogs' => $overview['recentDownloadLogs'],
+            'canViewAdminAuditLogs' => $canViewAdminAuditLogs,
             'selectedActivity' => $selectedActivity,
             'selectedSummary' => $selectedSummary,
             'selectedDocsByItemId' => $selectedDocsByItemId,
@@ -681,62 +688,64 @@ new #[Layout('components.layouts.app')] class extends Component {
         @endif
     </div>
 
-    <!-- Panel Riwayat Unduhan Bukti (Audit Inspektorat / Pimpinan / PPK) -->
-    <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-                <flux:heading size="lg">Riwayat Unduhan Bukti Terbaru</flux:heading>
-                <p class="text-xs text-zinc-500 dark:text-zinc-400">
-                    Jejak audit pengunduhan berkas PDF, media item, foto absensi, dan paket arsip ZIP pada titik lokasi terfilter.
-                </p>
+    @if ($canViewAdminAuditLogs)
+        <!-- Panel Riwayat Unduhan Bukti (Khusus Administrator) -->
+        <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <flux:heading size="lg">Riwayat Unduhan Bukti Terbaru</flux:heading>
+                    <p class="text-xs text-zinc-500 dark:text-zinc-400">
+                        Jejak audit pengunduhan berkas PDF, media item, foto absensi, dan paket arsip ZIP pada titik lokasi terfilter.
+                    </p>
+                </div>
+                <flux:badge size="sm" color="zinc">{{ $recentDownloadLogs->count() }} Aktivitas Terbaru</flux:badge>
             </div>
-            <flux:badge size="sm" color="zinc">{{ $recentDownloadLogs->count() }} Aktivitas Terbaru</flux:badge>
-        </div>
 
-        @if ($recentDownloadLogs->isEmpty())
-            <div class="rounded-lg border border-dashed border-zinc-300 p-4 text-center text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
-                Belum ada riwayat unduhan bukti tercatat.
-            </div>
-        @else
-            <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-zinc-200 text-xs dark:divide-zinc-700">
-                    <thead>
-                        <tr class="text-left text-zinc-500 dark:text-zinc-400">
-                            <th class="py-2 pr-3 font-medium">Waktu (WIB)</th>
-                            <th class="py-2 pr-3 font-medium">Pengunduh</th>
-                            <th class="py-2 pr-3 font-medium">Titik Lokasi</th>
-                            <th class="py-2 pr-3 font-medium">Jenis</th>
-                            <th class="py-2 font-medium">Nama Berkas</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
-                        @foreach ($recentDownloadLogs as $dlLog)
-                            <tr wire:key="dl-log-{{ $dlLog->id }}">
-                                <td class="whitespace-nowrap py-2 pr-3 text-zinc-600 dark:text-zinc-300">
-                                    {{ $dlLog->created_at?->timezone('Asia/Jakarta')->format('d M Y H:i:s') }}
-                                </td>
-                                <td class="py-2 pr-3">
-                                    <span class="font-medium text-zinc-900 dark:text-zinc-100">{{ $dlLog->user?->name ?? '-' }}</span>
-                                    @if ($dlLog->user && $dlLog->user->roles->isNotEmpty())
-                                        <span class="text-[11px] text-zinc-500">({{ $dlLog->user->roles->pluck('name')->join(', ') }})</span>
-                                    @endif
-                                </td>
-                                <td class="py-2 pr-3 font-mono text-zinc-700 dark:text-zinc-300">
-                                    {{ $dlLog->eventLocation?->location_code ?? '-' }}
-                                </td>
-                                <td class="py-2 pr-3">
-                                    <flux:badge size="sm" color="zinc">{{ $dlLog->download_type }}</flux:badge>
-                                </td>
-                                <td class="py-2 font-mono text-[11px] text-zinc-600 dark:text-zinc-300">
-                                    {{ $dlLog->file_name }}
-                                </td>
+            @if ($recentDownloadLogs->isEmpty())
+                <div class="rounded-lg border border-dashed border-zinc-300 p-4 text-center text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
+                    Belum ada riwayat unduhan bukti tercatat.
+                </div>
+            @else
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-zinc-200 text-xs dark:divide-zinc-700">
+                        <thead>
+                            <tr class="text-left text-zinc-500 dark:text-zinc-400">
+                                <th class="py-2 pr-3 font-medium">Waktu (WIB)</th>
+                                <th class="py-2 pr-3 font-medium">Pengunduh</th>
+                                <th class="py-2 pr-3 font-medium">Titik Lokasi</th>
+                                <th class="py-2 pr-3 font-medium">Jenis</th>
+                                <th class="py-2 font-medium">Nama Berkas</th>
                             </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        @endif
-    </div>
+                        </thead>
+                        <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
+                            @foreach ($recentDownloadLogs as $dlLog)
+                                <tr wire:key="dl-log-{{ $dlLog->id }}">
+                                    <td class="whitespace-nowrap py-2 pr-3 text-zinc-600 dark:text-zinc-300">
+                                        {{ $dlLog->created_at?->timezone('Asia/Jakarta')->format('d M Y H:i:s') }}
+                                    </td>
+                                    <td class="py-2 pr-3">
+                                        <span class="font-medium text-zinc-900 dark:text-zinc-100">{{ $dlLog->user?->name ?? '-' }}</span>
+                                        @if ($dlLog->user && $dlLog->user->roles->isNotEmpty())
+                                            <span class="text-[11px] text-zinc-500">({{ $dlLog->user->roles->pluck('name')->join(', ') }})</span>
+                                        @endif
+                                    </td>
+                                    <td class="py-2 pr-3 font-mono text-zinc-700 dark:text-zinc-300">
+                                        {{ $dlLog->eventLocation?->location_code ?? '-' }}
+                                    </td>
+                                    <td class="py-2 pr-3">
+                                        <flux:badge size="sm" color="zinc">{{ $dlLog->download_type }}</flux:badge>
+                                    </td>
+                                    <td class="py-2 font-mono text-[11px] text-zinc-600 dark:text-zinc-300">
+                                        {{ $dlLog->file_name }}
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+        </div>
+    @endif
 
     <!-- Modal Detail Bukti Kegiatan (Read-Only) -->
     <flux:modal wire:model="showDetailModal" class="max-w-4xl">
@@ -882,7 +891,9 @@ new #[Layout('components.layouts.app')] class extends Component {
                     @endforeach
                 </div>
 
-                <x-activity-audit-timeline :logs="$selectedActivity->auditLogs" />
+                @if ($canViewAdminAuditLogs)
+                    <x-activity-audit-timeline :logs="$selectedActivity->auditLogs" />
+                @endif
 
                 <div class="flex justify-end">
                     <flux:modal.close>

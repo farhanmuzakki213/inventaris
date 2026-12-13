@@ -125,20 +125,43 @@ class ActivityAuditLogTest extends TestCase
         $this->assertSame(ActivityAuditAction::Approved, $logs[12]->action);
         $this->assertSame('Semua sudah lengkap dan sesuai.', $logs[12]->notes);
 
-        // Both historical revision notes remain visible in Coordinator, Supervisor, and Monitoring UIs
+        // Audit timeline is restricted to Administrator only across activities, reviews, and monitoring
+        $admin = User::where('email', 'admin@event.test')->firstOrFail();
+        $pimpinan = User::where('email', 'pimpinan@event.test')->firstOrFail();
+
         $this->actingAs($koordinator)
             ->get(route('activities.show', $activity))
             ->assertOk()
-            ->assertSee('Revisi putaran 1: tanda tangan halaman 2 belum jelas.')
-            ->assertSee('Revisi putaran 2: video item pertama terpotong.');
+            ->assertDontSee('Riwayat Aktivitas & Revisi (Audit Log)')
+            ->assertDontSee('Revisi putaran 1: tanda tangan halaman 2 belum jelas.');
 
         $this->actingAs($pengawas)
             ->get(route('reviews.show', $activity))
             ->assertOk()
+            ->assertDontSee('Riwayat Pemeriksaan & Aktivitas (Audit Log)')
+            ->assertDontSee('Revisi putaran 1: tanda tangan halaman 2 belum jelas.');
+
+        $this->actingAs($inspektorat);
+        Volt::test('monitoring.index')
+            ->call('openActivityDetail', $activity->id)
+            ->assertDontSee('Riwayat Aktivitas & Revisi (Audit Log)')
+            ->assertDontSee('Revisi putaran 1: tanda tangan halaman 2 belum jelas.');
+
+        $this->actingAs($pimpinan);
+        Volt::test('monitoring.index')
+            ->call('openActivityDetail', $activity->id)
+            ->assertDontSee('Riwayat Aktivitas & Revisi (Audit Log)')
+            ->assertDontSee('Revisi putaran 1: tanda tangan halaman 2 belum jelas.');
+
+        // Administrator can inspect full chronological audit timeline in both activities and monitoring modal
+        $this->actingAs($admin)
+            ->get(route('activities.show', $activity))
+            ->assertOk()
+            ->assertSee('Riwayat Aktivitas')
             ->assertSee('Revisi putaran 1: tanda tangan halaman 2 belum jelas.')
             ->assertSee('Revisi putaran 2: video item pertama terpotong.');
 
-        $this->actingAs($inspektorat);
+        $this->actingAs($admin);
         Volt::test('monitoring.index')
             ->call('openActivityDetail', $activity->id)
             ->assertSee('Riwayat Aktivitas')
@@ -146,7 +169,7 @@ class ActivityAuditLogTest extends TestCase
             ->assertSee('Revisi putaran 2: video item pertama terpotong.');
     }
 
-    public function test_monitoring_downloads_are_logged_and_visible_to_inspektorat(): void
+    public function test_monitoring_downloads_are_logged_and_visible_only_to_administrator(): void
     {
         Storage::fake('public');
 
@@ -154,6 +177,8 @@ class ActivityAuditLogTest extends TestCase
         $pku1 = $event->locations()->where('location_code', 'PKU-01')->firstOrFail();
         $koordinator = User::where('email', 'koordinator@event.test')->firstOrFail();
         $inspektorat = User::where('email', 'inspektorat@event.test')->firstOrFail();
+        $ppk = User::where('email', 'ppk@event.test')->firstOrFail();
+        $admin = User::where('email', 'admin@event.test')->firstOrFail();
 
         $attendance = app(AttendanceService::class)->record($koordinator, [
             'event_location_id' => $pku1->id,
@@ -201,7 +226,18 @@ class ActivityAuditLogTest extends TestCase
             MonitoringDownloadLog::orderBy('id')->pluck('download_type')->all(),
         );
 
-        $this->get(route('monitoring.index'))
+        // Non-admin monitoring roles cannot see download history
+        foreach ([$inspektorat, $ppk] as $nonAdmin) {
+            $this->actingAs($nonAdmin)
+                ->get(route('monitoring.index'))
+                ->assertOk()
+                ->assertDontSee('Riwayat Unduhan Bukti Terbaru')
+                ->assertDontSee("berita-acara-pku-01-{$activity->id}.pdf");
+        }
+
+        // Administrator sees full download history
+        $this->actingAs($admin)
+            ->get(route('monitoring.index'))
             ->assertOk()
             ->assertSee('Riwayat Unduhan Bukti Terbaru')
             ->assertSee("berita-acara-pku-01-{$activity->id}.pdf")

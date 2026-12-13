@@ -255,23 +255,25 @@ class MonitoringService
             ->limit(10)
             ->get();
 
-        $recentDownloadLogs = MonitoringDownloadLog::query()
-            ->with(['user.roles', 'event', 'eventLocation', 'activity'])
-            ->where(function (Builder $query) use ($locationIds, $accessibleEventIds, $locationId): void {
-                $query->whereIn('event_location_id', $locationIds);
+        $recentDownloadLogs = $actor->hasRole('administrator')
+            ? MonitoringDownloadLog::query()
+                ->with(['user.roles', 'event', 'eventLocation', 'activity'])
+                ->where(function (Builder $query) use ($locationIds, $accessibleEventIds, $locationId): void {
+                    $query->whereIn('event_location_id', $locationIds);
 
-                if ($locationId === null && $accessibleEventIds->isNotEmpty()) {
-                    $query->orWhere(function (Builder $eventLogQuery) use ($accessibleEventIds): void {
-                        $eventLogQuery->whereNull('event_location_id')
-                            ->whereIn('event_id', $accessibleEventIds);
-                    });
-                }
-            })
-            ->when($eventId !== null, fn (Builder $query) => $query->where('event_id', $eventId))
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->limit(15)
-            ->get();
+                    if ($locationId === null && $accessibleEventIds->isNotEmpty()) {
+                        $query->orWhere(function (Builder $eventLogQuery) use ($accessibleEventIds): void {
+                            $eventLogQuery->whereNull('event_location_id')
+                                ->whereIn('event_id', $accessibleEventIds);
+                        });
+                    }
+                })
+                ->when($eventId !== null, fn (Builder $query) => $query->where('event_id', $eventId))
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->limit(15)
+                ->get()
+            : collect();
 
         return [
             'events' => $events,

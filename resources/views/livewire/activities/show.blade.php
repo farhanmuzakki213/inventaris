@@ -257,12 +257,20 @@ new #[Layout('components.layouts.app')] class extends Component {
 
     public function with(ActivityDocumentationService $service): array
     {
-        $activity = $this->activity->fresh([
+        $user = Auth::user();
+        $canViewAuditLog = (bool) $user?->hasRole('administrator');
+
+        $relations = [
             'eventLocation.event',
             'createdBy',
             'reviewedBy',
-            'auditLogs.actor.roles',
-        ]);
+        ];
+
+        if ($canViewAuditLog) {
+            $relations[] = 'auditLogs.actor.roles';
+        }
+
+        $activity = $this->activity->fresh($relations);
         $items = EventLocationItem::query()
             ->where('event_location_id', $activity->event_location_id)
             ->orderBy('sort_order')
@@ -283,6 +291,7 @@ new #[Layout('components.layouts.app')] class extends Component {
             'docsByItemId' => $docsByItemId,
             'summary' => $service->completenessSummary($activity),
             'canEdit' => $this->canEditActivity(),
+            'canViewAuditLog' => $canViewAuditLog,
             'activeExistingDoc' => $activeExistingDoc,
         ];
     }
@@ -497,7 +506,9 @@ new #[Layout('components.layouts.app')] class extends Component {
         </div>
     </div>
 
-    <x-activity-audit-timeline :logs="$activityModel->auditLogs" />
+    @if ($canViewAuditLog)
+        <x-activity-audit-timeline :logs="$activityModel->auditLogs" />
+    @endif
 
     <!-- Modal Dokumentasi Per Item -->
     <flux:modal wire:model="showItemModal" class="max-w-2xl">

@@ -177,15 +177,23 @@ class MonitoringMapAndAggregateArchiveTest extends TestCase
         $this->assertTrue(collect($entryNames)->contains(fn (string $n): bool => str_starts_with($n, 'pku-01-')));
         $this->assertTrue(collect($entryNames)->contains(fn (string $n): bool => str_starts_with($n, 'pku-02-')));
 
-        // Check download logs recorded location_zip and event_zip and appear in monitoring overview
+        // Check download logs recorded location_zip and event_zip (visible to admin only)
         $this->assertSame(
             ['location_zip', 'event_zip'],
             MonitoringDownloadLog::orderBy('id')->pluck('download_type')->all(),
         );
 
         Volt::test('monitoring.index')
+            ->assertDontSee('Riwayat Unduhan Bukti Terbaru');
+
+        $admin = User::where('email', 'admin@event.test')->firstOrFail();
+        $this->actingAs($admin);
+        Volt::test('monitoring.index')
+            ->assertSee('Riwayat Unduhan Bukti Terbaru')
             ->assertSee('location_zip')
             ->assertSee('event_zip');
+
+        $this->actingAs($ppk);
 
         // 3. Queued event archive job flow
         Queue::fake();

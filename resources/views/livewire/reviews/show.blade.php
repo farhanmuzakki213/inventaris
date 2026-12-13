@@ -71,12 +71,20 @@ new #[Layout('components.layouts.app')] class extends Component {
 
     public function with(ActivityDocumentationService $documentationService): array
     {
-        $activity = $this->activity->fresh([
+        $user = Auth::user();
+        $canViewAuditLog = (bool) $user?->hasRole('administrator');
+
+        $relations = [
             'eventLocation.event',
             'createdBy',
             'reviewedBy',
-            'auditLogs.actor.roles',
-        ]);
+        ];
+
+        if ($canViewAuditLog) {
+            $relations[] = 'auditLogs.actor.roles';
+        }
+
+        $activity = $this->activity->fresh($relations);
 
         $items = EventLocationItem::query()
             ->where('event_location_id', $activity->event_location_id)
@@ -119,6 +127,7 @@ new #[Layout('components.layouts.app')] class extends Component {
             'attendances' => $attendances,
             'showingLatestAttendances' => $showingLatestAttendances,
             'canDecide' => $activity->status === ActivityStatus::Submitted,
+            'canViewAuditLog' => $canViewAuditLog,
         ];
     }
 }; ?>
@@ -438,7 +447,9 @@ new #[Layout('components.layouts.app')] class extends Component {
         @endif
     </div>
 
-    <x-activity-audit-timeline :logs="$activityModel->auditLogs" title="Riwayat Pemeriksaan &amp; Aktivitas (Audit Log)" />
+    @if ($canViewAuditLog)
+        <x-activity-audit-timeline :logs="$activityModel->auditLogs" title="Riwayat Pemeriksaan &amp; Aktivitas (Audit Log)" />
+    @endif
 
     <!-- Lightbox Modal Foto -->
     <div
