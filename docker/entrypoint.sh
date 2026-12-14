@@ -30,13 +30,18 @@ if [ -n "${APP_KEY:-}" ]; then
     php artisan view:cache
 fi
 
-# Optional automatic database migration & seeding on startup
-if [ "${RUN_MIGRATIONS:-false}" = "true" ]; then
-    php artisan migrate --force
-fi
-
-if [ "${RUN_SEEDERS:-false}" = "true" ]; then
-    php artisan db:seed --class="${SEEDER_CLASS:-DatabaseSeeder}" --force
+# Run migrations & optional seeders in the background after supervisord binds $PORT
+# so Render Free Tier health/port checks do not restart the container mid-seed
+if [ "${RUN_MIGRATIONS:-false}" = "true" ] || [ "${RUN_SEEDERS:-false}" = "true" ]; then
+    (
+        sleep 2
+        if [ "${RUN_MIGRATIONS:-false}" = "true" ]; then
+            php artisan migrate --force
+        fi
+        if [ "${RUN_SEEDERS:-false}" = "true" ]; then
+            php artisan db:seed --class="${SEEDER_CLASS:-DatabaseSeeder}" --force
+        fi
+    ) &
 fi
 
 exec /usr/bin/supervisord -c /etc/supervisor/conf.d/supervisord.conf
