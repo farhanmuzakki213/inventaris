@@ -1,4 +1,6 @@
 *
 !private/
 !public/
+!manual-test-samples/
+!manual-test-samples/**
 !.gitignore
