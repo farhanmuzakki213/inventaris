@@ -52,3 +52,5 @@ services:
         value: "true"
       - key: RUN_SEEDERS
         value: "false"
+      - key: SEEDER_CLASS
+        value: DatabaseSeeder

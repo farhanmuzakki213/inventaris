@@ -36,7 +36,7 @@ if [ "${RUN_MIGRATIONS:-false}" = "true" ]; then
 fi
 
 if [ "${RUN_SEEDERS:-false}" = "true" ]; then
-    php artisan db:seed --force
+    php artisan db:seed --class="${SEEDER_CLASS:-DatabaseSeeder}" --force
 fi
 
 exec /usr/bin/supervisord -c /etc/supervisor/conf.d/supervisord.conf
