@@ -4,6 +4,7 @@ return [
     'portals' => [
         'admin' => [
             'role' => 'administrator',
+            'show_in_portal' => false,
             'title' => 'Portal Login Administrator',
             'subtitle' => 'Manajemen event, titik lokasi, item, penugasan, dan pengguna.',
             'badge' => 'Administrator',

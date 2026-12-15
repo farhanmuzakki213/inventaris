@@ -27,6 +27,7 @@ class RolePermissionSeeder extends Seeder
             'activities.create',
             'activities.submit',
             'activities.review',
+            'activities.download-zip',
             'monitoring.view',
             'monitoring.download',
         ];
@@ -71,6 +72,7 @@ class RolePermissionSeeder extends Seeder
                 'attendances.create',
                 'activities.view',
                 'activities.review',
+                'activities.download-zip',
             ],
             'koordinator' => [
                 'field-members.manage',
@@ -79,6 +81,7 @@ class RolePermissionSeeder extends Seeder
                 'activities.view',
                 'activities.create',
                 'activities.submit',
+                'activities.download-zip',
             ],
         ];
 

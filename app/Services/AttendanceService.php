@@ -113,7 +113,6 @@ class AttendanceService
         }
 
         $attendanceDate = CarbonImmutable::parse((string) ($payload['attendance_date'] ?? now()->toDateString()))->toDateString();
-        $gps = $this->validateAndNormalizeGps($payload);
 
         $storedPaths = [];
 
@@ -128,7 +127,6 @@ class AttendanceService
                 $status,
                 $payload,
                 $photo,
-                $gps,
                 &$storedPaths,
             ): Attendance {
                 $directory = sprintf('event-attendances/%s/%s', now()->format('Y/m'), $location->location_code);
@@ -147,10 +145,10 @@ class AttendanceService
                     'status' => $status,
                     'notes' => $notes !== '' ? $notes : null,
                     'photo_path' => $stored['path'],
-                    'latitude' => $gps['latitude'],
-                    'longitude' => $gps['longitude'],
-                    'accuracy_m' => $gps['accuracy_m'],
-                    'captured_at' => $gps['captured_at'],
+                    'latitude' => null,
+                    'longitude' => null,
+                    'accuracy_m' => null,
+                    'captured_at' => now(),
                 ]);
 
                 return $attendance->load(['eventLocation', 'user', 'fieldMember', 'recordedBy']);

@@ -55,13 +55,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('permission:monitoring.view')
         ->name('monitoring.index');
 
-    Route::middleware('permission:monitoring.download')->group(function () {
-        Route::get('monitoring/activities/{activity}/berita-acara', [MonitoringDownloadController::class, 'beritaAcara'])
-            ->name('monitoring.download.berita-acara');
+    Route::middleware('permission:monitoring.download|activities.download-zip')->group(function () {
         Route::get('monitoring/activities/{activity}/zip', [MonitoringDownloadController::class, 'activityZip'])
             ->name('monitoring.download.activity-zip');
         Route::get('monitoring/locations/{location}/zip', [MonitoringDownloadController::class, 'locationZip'])
             ->name('monitoring.download.location-zip');
+    });
+
+    Route::middleware('permission:monitoring.download')->group(function () {
         Route::get('monitoring/events/{event}/zip', [MonitoringDownloadController::class, 'eventZip'])
             ->name('monitoring.download.event-zip');
         Route::get('monitoring/archives/{archiveExportJob}/download', [MonitoringDownloadController::class, 'archiveJob'])

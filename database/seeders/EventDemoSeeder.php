@@ -67,9 +67,30 @@ class EventDemoSeeder extends Seeder
         }
 
         $locationOneItems = [
-            ['item_code' => 'ITM-PKU1-01', 'item_name' => 'Meja Registrasi & Scanner KTP', 'unit' => 'unit', 'sort_order' => 1],
-            ['item_code' => 'ITM-PKU1-02', 'item_name' => 'Server & UPS Ruang CAT Utama', 'unit' => 'set', 'sort_order' => 2],
-            ['item_code' => 'ITM-PKU1-03', 'item_name' => 'Papan Informasi & Alur Peserta', 'unit' => 'unit', 'sort_order' => 3],
+            [
+                'item_code' => 'ITM-PKU-01-001',
+                'item_name' => 'Meja Registrasi & Scanner KTP',
+                'quantity' => 4,
+                'unit' => 'unit',
+                'description' => 'Meja registrasi peserta lengkap dengan scanner KTP dan laptop verifikasi.',
+                'sort_order' => 1,
+            ],
+            [
+                'item_code' => 'ITM-PKU-01-002',
+                'item_name' => 'Server & UPS Ruang CAT Utama',
+                'quantity' => 2,
+                'unit' => 'set',
+                'description' => 'Server lokal ujian CAT beserta UPS cadangan daya utama.',
+                'sort_order' => 2,
+            ],
+            [
+                'item_code' => 'ITM-PKU-01-003',
+                'item_name' => 'Papan Informasi & Alur Peserta',
+                'quantity' => 3,
+                'unit' => 'unit',
+                'description' => 'Papan petunjuk ruang ujian dan jadwal sesi peserta.',
+                'sort_order' => 3,
+            ],
         ];
 
         foreach ($locationOneItems as $itemData) {
@@ -77,15 +98,31 @@ class EventDemoSeeder extends Seeder
                 ['event_location_id' => $locationOne->id, 'item_code' => $itemData['item_code']],
                 [
                     'item_name' => $itemData['item_name'],
+                    'quantity' => $itemData['quantity'],
                     'unit' => $itemData['unit'],
+                    'description' => $itemData['description'],
                     'sort_order' => $itemData['sort_order'],
                 ],
             );
         }
 
         $locationTwoItems = [
-            ['item_code' => 'ITM-PKU2-01', 'item_name' => 'Tenda Tunggu Peserta', 'unit' => 'unit', 'sort_order' => 1],
-            ['item_code' => 'ITM-PKU2-02', 'item_name' => 'Generator Cadangan Lokasi 2', 'unit' => 'unit', 'sort_order' => 2],
+            [
+                'item_code' => 'ITM-PKU-02-001',
+                'item_name' => 'Tenda Tunggu Peserta',
+                'quantity' => 2,
+                'unit' => 'unit',
+                'description' => 'Tenda tunggu peserta di area halaman Kampus B.',
+                'sort_order' => 1,
+            ],
+            [
+                'item_code' => 'ITM-PKU-02-002',
+                'item_name' => 'Generator Cadangan Lokasi 2',
+                'quantity' => 1,
+                'unit' => 'unit',
+                'description' => 'Genset cadangan berkapasitas minimal 20 kVA.',
+                'sort_order' => 2,
+            ],
         ];
 
         foreach ($locationTwoItems as $itemData) {
@@ -93,7 +130,9 @@ class EventDemoSeeder extends Seeder
                 ['event_location_id' => $locationTwo->id, 'item_code' => $itemData['item_code']],
                 [
                     'item_name' => $itemData['item_name'],
+                    'quantity' => $itemData['quantity'],
                     'unit' => $itemData['unit'],
+                    'description' => $itemData['description'],
                     'sort_order' => $itemData['sort_order'],
                 ],
             );

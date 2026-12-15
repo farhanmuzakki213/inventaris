@@ -38,12 +38,12 @@
                         Monitoring Kegiatan Event &amp; Bukti Lapangan Multi-Lokasi
                     </h1>
                     <p class="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400 sm:text-base">
-                        Pilih portal autentikasi sesuai peran Anda untuk mengelola titik lokasi event, absensi harian berfoto &amp; GPS, dokumentasi item kegiatan, berita acara PDF, serta pemantauan progres dan pengunduhan berkas.
+                        Pilih portal autentikasi sesuai peran Anda untuk mengelola titik lokasi event, absensi harian berfoto, dokumentasi item kegiatan, berita acara PDF, serta pemantauan progres dan pengunduhan berkas.
                     </p>
                 </div>
 
                 <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    @foreach (config('auth_portals.portals', []) as $portalKey => $portal)
+                    @foreach (array_filter(config('auth_portals.portals', []), fn (array $portal): bool => $portal['show_in_portal'] ?? true) as $portalKey => $portal)
                         <a
                             href="{{ route('auth.portal.login', ['portal' => $portalKey]) }}"
                             class="flex flex-col justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-5 shadow-xs transition hover:border-zinc-400 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-600"
@@ -65,9 +65,7 @@
                 </div>
             </main>
 
-            <footer class="border-t border-zinc-200 pt-6 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-                Sistem Monitoring Kegiatan &amp; Dokumentasi Item Event Multi-Lokasi
-            </footer>
+            <x-app-footer class="pt-6" />
         </div>
     </body>
 </html>

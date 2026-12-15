@@ -41,6 +41,7 @@ class MonitoringMapAndAggregateArchiveTest extends TestCase
         $event = Event::where('code', 'EV-CPNS-2026')->firstOrFail();
         $pku1 = $event->locations()->where('location_code', 'PKU-01')->firstOrFail();
         $pku2 = $event->locations()->where('location_code', 'PKU-02')->firstOrFail();
+        $pku2 = $event->locations()->where('location_code', 'PKU-02')->firstOrFail();
 
         $koordinator = User::where('email', 'koordinator@event.test')->firstOrFail();
         $pengawas = User::where('email', 'pengawas@event.test')->firstOrFail();
@@ -93,6 +94,7 @@ class MonitoringMapAndAggregateArchiveTest extends TestCase
 
         $event = Event::where('code', 'EV-CPNS-2026')->firstOrFail();
         $pku1 = $event->locations()->where('location_code', 'PKU-01')->firstOrFail();
+        $pku2 = $event->locations()->where('location_code', 'PKU-02')->firstOrFail();
         $pku2 = $event->locations()->where('location_code', 'PKU-02')->firstOrFail();
 
         $koordinator1 = User::where('email', 'koordinator@event.test')->firstOrFail();
@@ -221,9 +223,13 @@ class MonitoringMapAndAggregateArchiveTest extends TestCase
         $jobResp->assertOk();
         @unlink($jobResp->baseResponse->getFile()->getPathname());
 
-        // 4. Unauthorized role rejected
+        // 4. Koordinator can download assigned location ZIP, but not unassigned location, event ZIP, or archive job
         $this->actingAs($koordinator1);
-        $this->get(route('monitoring.download.location-zip', $pku1))->assertForbidden();
+        $coordLocResp = $this->get(route('monitoring.download.location-zip', $pku1));
+        $coordLocResp->assertOk();
+        @unlink($coordLocResp->baseResponse->getFile()->getPathname());
+
+        $this->get(route('monitoring.download.location-zip', $pku2))->assertForbidden();
         $this->get(route('monitoring.download.event-zip', $event))->assertForbidden();
         $this->get(route('monitoring.download.archive-job', $pendingJob))->assertForbidden();
     }
@@ -234,6 +240,7 @@ class MonitoringMapAndAggregateArchiveTest extends TestCase
 
         $event = Event::where('code', 'EV-CPNS-2026')->firstOrFail();
         $pku1 = $event->locations()->where('location_code', 'PKU-01')->firstOrFail();
+        $pku2 = $event->locations()->where('location_code', 'PKU-02')->firstOrFail();
         $koordinator = User::where('email', 'koordinator@event.test')->firstOrFail();
         $inspektorat = User::where('email', 'inspektorat@event.test')->firstOrFail();
 
@@ -272,6 +279,70 @@ class MonitoringMapAndAggregateArchiveTest extends TestCase
 
         Volt::test('monitoring.index')
             ->set('activeTab', 'archives')
-            ->assertSee('Kedaluwarsa');
+            ->assertSee('Siap Dibuat')
+            ->assertSee('Buat &amp; Unduh ZIP', false);
+    }
+
+    public function test_monitoring_summary_hides_zip_actions_and_archives_tab_lists_and_filters_events_and_locations(): void
+    {
+        Storage::fake('public');
+
+        $event = Event::where('code', 'EV-CPNS-2026')->firstOrFail();
+        $pku1 = $event->locations()->where('location_code', 'PKU-01')->firstOrFail();
+        $pku2 = $event->locations()->where('location_code', 'PKU-02')->firstOrFail();
+        $koordinator = User::where('email', 'koordinator@event.test')->firstOrFail();
+        $inspektorat = User::where('email', 'inspektorat@event.test')->firstOrFail();
+
+        app(AttendanceService::class)->record($koordinator, [
+            'event_location_id' => $pku1->id,
+            'attendance_date' => '2026-12-13',
+            'subject_type' => AttendanceSubjectType::User->value,
+            'status' => AttendanceStatus::Present->value,
+            'photo' => UploadedFile::fake()->image('absen-filter.jpg'),
+            'latitude' => '0.50706770',
+            'longitude' => '101.44777930',
+        ]);
+
+        $this->actingAs($inspektorat);
+
+        // 1. Ringkasan tab must not show Antrekan ZIP, Unduh ZIP Lokasi, or Unduh ZIP Event
+        $this->get(route('monitoring.index'))
+            ->assertOk()
+            ->assertSee('Detail Kegiatan')
+            ->assertDontSee('Antrekan ZIP')
+            ->assertDontSee('Unduh ZIP Lokasi')
+            ->assertDontSee('Unduh ZIP Event');
+
+        // 2. Paket Arsip ZIP tab shows all accessible events & locations with status & filters
+        Volt::test('monitoring.index')
+            ->set('activeTab', 'archives')
+            ->assertSee('EV-CPNS-2026')
+            ->assertSee('PKU-01')
+            ->assertSee('PKU-02')
+            ->assertSee('Siap Dibuat')
+            ->assertSee('Belum Ada Berkas')
+            ->assertSee('Buat &amp; Unduh ZIP', false)
+            ->set('archiveTypeFilter', 'event')
+            ->assertSee('EV-CPNS-2026')
+            ->assertSee('1 Data')
+            ->assertDontSee('arch-entry-location-'.$pku1->id)
+            ->set('archiveTypeFilter', 'location')
+            ->set('archiveStatusFilter', 'empty')
+            ->assertSee('PKU-02')
+            ->assertDontSee('arch-entry-location-'.$pku1->id);
+
+        // 3. After building location ZIP, status becomes ZIP Tersedia with direct Unduh ZIP button
+        $job = app(\App\Services\ArchiveExportService::class)->requestLocationArchive($inspektorat, $pku1, queued: false);
+
+        Volt::test('monitoring.index')
+            ->set('activeTab', 'archives')
+            ->set('archiveTypeFilter', 'location')
+            ->set('archiveStatusFilter', 'available')
+            ->assertSee('PKU-01')
+            ->assertSee('ZIP Tersedia')
+            ->assertSee(route('monitoring.download.archive-job', $job))
+            ->assertDontSee('arch-entry-location-'.$pku2->id);
+
+        @unlink(storage_path('app/private/'.$job->file_path));
     }
 }

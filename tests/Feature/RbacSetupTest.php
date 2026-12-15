@@ -20,7 +20,7 @@ class RbacSetupTest extends TestCase
         $this->seed(DatabaseSeeder::class);
 
         $this->assertSame(6, Role::count());
-        $this->assertSame(12, Permission::count());
+        $this->assertSame(13, Permission::count());
         $this->assertSame(7, User::count());
         $this->assertSame(6, User::active()->count());
 
@@ -62,6 +62,9 @@ class RbacSetupTest extends TestCase
         $this->assertTrue($pengawas->can('attendances.create'));
         $this->assertTrue($pengawas->can('attendances.view'));
         $this->assertTrue($pengawas->can('activities.review'));
+        $this->assertTrue($pengawas->can('activities.download-zip'));
+        $this->assertFalse($pengawas->can('monitoring.download'));
+        $this->assertFalse($pengawas->can('monitoring.view'));
         $this->assertFalse($pengawas->can('activities.create'));
         $this->assertFalse($pengawas->can('events.manage'));
 
@@ -71,6 +74,9 @@ class RbacSetupTest extends TestCase
         $this->assertTrue($koordinator->can('attendances.create'));
         $this->assertTrue($koordinator->can('activities.create'));
         $this->assertTrue($koordinator->can('activities.submit'));
+        $this->assertTrue($koordinator->can('activities.download-zip'));
+        $this->assertFalse($koordinator->can('monitoring.download'));
+        $this->assertFalse($koordinator->can('monitoring.view'));
         $this->assertFalse($koordinator->can('activities.review'));
         $this->assertFalse($koordinator->can('events.manage'));
 

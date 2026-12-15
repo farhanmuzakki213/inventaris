@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\ActivityStatus;
+use App\Enums\ArchiveExportStatus;
 use App\Enums\AttendanceStatus;
 use App\Enums\AttendanceSubjectType;
 use App\Enums\DocumentationMediaType;
@@ -259,6 +260,63 @@ class MonitoringService
             ->limit(10)
             ->get();
 
+        $allArchiveJobs = ArchiveExportJob::query()
+            ->with(['requestedBy', 'event', 'eventLocation'])
+            ->whereIn('event_id', $events->pluck('id'))
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $latestEventJobs = $allArchiveJobs
+            ->where('scope_type', 'event')
+            ->unique('event_id')
+            ->keyBy('event_id');
+
+        $latestLocationJobs = $allArchiveJobs
+            ->where('scope_type', 'location')
+            ->whereNotNull('event_location_id')
+            ->unique('event_location_id')
+            ->keyBy('event_location_id');
+
+        $archiveEntries = collect();
+
+        if ($locationId === null) {
+            $filteredEvents = $events
+                ->when($eventId !== null, fn (Collection $col) => $col->where('id', $eventId))
+                ->when($searchTerm !== '', function (Collection $col) use ($searchTerm): Collection {
+                    return $col->filter(function (Event $ev) use ($searchTerm): bool {
+                        return str_contains(mb_strtolower((string) $ev->code), $searchTerm)
+                            || str_contains(mb_strtolower((string) $ev->name), $searchTerm);
+                    });
+                });
+
+            foreach ($filteredEvents as $event) {
+                $evLocIds = $allAccessibleLocations->where('event_id', $event->id)->pluck('id');
+                $hasFiles = $this->locationIdsHaveDownloadableFiles($evLocIds);
+                $latestJob = $latestEventJobs->get($event->id);
+                $archiveEntries->push($this->buildArchiveEntry(
+                    scopeType: 'event',
+                    event: $event,
+                    location: null,
+                    latestJob: $latestJob,
+                    hasDownloadableFiles: $hasFiles,
+                ));
+            }
+        }
+
+        foreach ($locationsData as $entry) {
+            /** @var EventLocation $loc */
+            $loc = $entry['location'];
+            $latestJob = $latestLocationJobs->get($loc->id);
+            $archiveEntries->push($this->buildArchiveEntry(
+                scopeType: 'location',
+                event: $loc->event,
+                location: $loc,
+                latestJob: $latestJob,
+                hasDownloadableFiles: (bool) $entry['hasDownloadableLocationFiles'],
+            ));
+        }
+
         $recentDownloadLogs = $actor->hasRole('administrator')
             ? MonitoringDownloadLog::query()
                 ->with(['user.roles', 'event', 'eventLocation', 'activity'])
@@ -286,7 +344,74 @@ class MonitoringService
             'kpis' => $kpis,
             'mapMarkers' => $mapMarkers,
             'recentArchiveJobs' => $recentArchiveJobs,
+            'archiveEntries' => $archiveEntries,
             'recentDownloadLogs' => $recentDownloadLogs,
+        ];
+    }
+
+    /**
+     * Check whether any of the given location IDs have attendance photos, PDFs, or item media.
+     *
+     * @param  Collection<int, int>  $locationIds
+     */
+    protected function locationIdsHaveDownloadableFiles(Collection $locationIds): bool
+    {
+        if ($locationIds->isEmpty()) {
+            return false;
+        }
+
+        if (Attendance::query()->whereIn('event_location_id', $locationIds)->exists()) {
+            return true;
+        }
+
+        return Activity::query()
+            ->whereIn('event_location_id', $locationIds)
+            ->where(function (Builder $query): void {
+                $query->where(function (Builder $pdfQuery): void {
+                    $pdfQuery->whereNotNull('berita_acara_pdf_path')
+                        ->where('berita_acara_pdf_path', '!=', '');
+                })->orWhereHas('documentations.media');
+            })
+            ->exists();
+    }
+
+    /**
+     * Build a normalized archive row entry for either an Event or an EventLocation.
+     *
+     * @return array<string, mixed>
+     */
+    protected function buildArchiveEntry(
+        string $scopeType,
+        ?Event $event,
+        ?EventLocation $location,
+        ?ArchiveExportJob $latestJob,
+        bool $hasDownloadableFiles,
+    ): array {
+        $hasValidZip = $latestJob !== null
+            && $latestJob->status === ArchiveExportStatus::Completed
+            && is_string($latestJob->file_path)
+            && $latestJob->file_path !== ''
+            && is_file(storage_path('app/private/'.$latestJob->file_path));
+
+        $isPendingOrFailed = $latestJob !== null
+            && in_array($latestJob->status, [ArchiveExportStatus::Pending, ArchiveExportStatus::Failed], true);
+
+        $zipStatus = match (true) {
+            $hasValidZip => 'available',
+            $isPendingOrFailed => 'pending',
+            $hasDownloadableFiles => 'ready_to_build',
+            default => 'empty',
+        };
+
+        return [
+            'key' => $scopeType.'-'.($scopeType === 'event' ? ($event?->id ?? 0) : ($location?->id ?? 0)),
+            'scope_type' => $scopeType,
+            'event' => $event,
+            'location' => $location,
+            'latest_job' => $latestJob,
+            'has_downloadable_files' => $hasDownloadableFiles,
+            'has_valid_zip' => $hasValidZip,
+            'zip_status' => $zipStatus,
         ];
     }
 
@@ -359,7 +484,7 @@ class MonitoringService
      */
     public function createActivityZipArchive(User $actor, Activity $activity): array
     {
-        if (! $actor->can('monitoring.download')) {
+        if (! $actor->canAny(['monitoring.download', 'activities.download-zip'])) {
             throw new AuthorizationException('Anda tidak memiliki izin untuk mengunduh arsip kegiatan.');
         }
 
@@ -517,21 +642,23 @@ class MonitoringService
         $docsByItemId = $activity->documentations->keyBy('event_location_item_id');
         foreach ($activity->eventLocation?->items ?? [] as $item) {
             $doc = $docsByItemId->get($item->id);
+            $qtyText = trim($item->quantity.' '.($item->unit ?? ''));
+            $descText = $item->description ? " | Deskripsi: {$item->description}" : '';
             if ($doc) {
                 $imgCount = $doc->media->where('media_type', DocumentationMediaType::Image)->count();
                 $vidCount = $doc->media->where('media_type', DocumentationMediaType::Video)->count();
                 $lines[] = sprintf(
-                    '- %s (%s): Foto=%d, Video=%d, GPS=%s,%s, Kondisi=%s',
+                    '- %s (%s, Qty: %s%s): Foto=%d, Video=%d, Kondisi=%s',
                     $item->item_code,
                     $item->item_name,
+                    $qtyText,
+                    $descText,
                     $imgCount,
                     $vidCount,
-                    $doc->latitude,
-                    $doc->longitude,
                     $doc->status_label ?? '-',
                 );
             } else {
-                $lines[] = "- {$item->item_code} ({$item->item_name}): BELUM DIDOKUMENTASIKAN";
+                $lines[] = "- {$item->item_code} ({$item->item_name}, Qty: {$qtyText}{$descText}): BELUM DIDOKUMENTASIKAN";
             }
         }
 

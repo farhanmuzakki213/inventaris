@@ -33,7 +33,7 @@ class ArchiveExportService
      */
     public function requestLocationArchive(User $actor, EventLocation $location, bool $queued = false): ArchiveExportJob
     {
-        if (! $actor->can('monitoring.download')) {
+        if (! $actor->canAny(['monitoring.download', 'activities.download-zip'])) {
             throw new AuthorizationException('Anda tidak memiliki izin untuk mengunduh arsip titik lokasi.');
         }
 

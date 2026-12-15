@@ -193,7 +193,7 @@ new #[Layout('components.layouts.app')] class extends Component {
             <div>
                 <flux:heading size="lg">Berita Acara Kegiatan (PDF)</flux:heading>
                 <p class="text-xs text-zinc-500 dark:text-zinc-400">
-                    Bandingkan berkas Berita Acara PDF dengan dokumentasi foto, video, dan GPS seluruh item di bawah.
+                    Bandingkan berkas Berita Acara PDF dengan dokumentasi foto dan video seluruh item di bawah.
                 </p>
             </div>
             @if ($summary['has_pdf'])
@@ -272,16 +272,8 @@ new #[Layout('components.layouts.app')] class extends Component {
                                 <flux:badge size="sm" :color="$att->status->badgeColor()">{{ $att->status->label() }}</flux:badge>
                             </div>
                             <div class="mt-1 text-[11px] text-zinc-500">
-                                {{ $att->attendance_date?->format('d M Y') }} &bull; {{ $att->captured_at?->timezone('Asia/Jakarta')->format('H:i') }} WIB
+                                {{ $att->attendance_date?->format('d M Y') }} &bull; {{ ($att->captured_at ?? $att->created_at)?->timezone('Asia/Jakarta')->format('H:i') }} WIB
                             </div>
-                            <a
-                                href="https://www.google.com/maps?q={{ $att->latitude }},{{ $att->longitude }}"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                class="text-[11px] text-blue-600 underline dark:text-blue-400"
-                            >
-                                {{ $att->latitude }}, {{ $att->longitude }}
-                            </a>
                         </div>
                     </div>
                 @endforeach
@@ -295,7 +287,7 @@ new #[Layout('components.layouts.app')] class extends Component {
             <div>
                 <flux:heading size="lg">Dokumentasi Seluruh Item Titik Lokasi</flux:heading>
                 <p class="text-xs text-zinc-500 dark:text-zinc-400">
-                    Kelengkapan item: {{ $summary['completed_items'] }} / {{ $summary['total_items'] }} item lengkap (min. 1 foto + 1 video + GPS).
+                    Kelengkapan item: {{ $summary['completed_items'] }} / {{ $summary['total_items'] }} item lengkap (min. 3 foto + 1 video).
                 </p>
             </div>
             <flux:badge size="sm" :color="$summary['is_ready_to_submit'] ? 'green' : 'amber'">
@@ -309,51 +301,33 @@ new #[Layout('components.layouts.app')] class extends Component {
                     $doc = $docsByItemId->get($item->id);
                     $imgCount = $doc ? $doc->imageMedia->count() : 0;
                     $vidCount = $doc ? $doc->videoMedia->count() : 0;
-                    $isComplete = $doc !== null && $imgCount >= 1 && $vidCount >= 1 && $doc->latitude !== null;
+                    $isComplete = $doc !== null && $imgCount >= 3 && $vidCount >= 1;
                 @endphp
                 <div wire:key="rev-item-{{ $item->id }}" class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <div class="flex flex-wrap items-center gap-2">
                             <span class="font-mono text-xs font-semibold text-zinc-700 dark:text-zinc-300">{{ $item->item_code }}</span>
                             <span class="font-semibold text-zinc-900 dark:text-zinc-100">{{ $item->item_name }}</span>
-                            @if ($item->unit)
-                                <flux:badge size="sm" color="zinc">{{ $item->unit }}</flux:badge>
-                            @endif
+                            <flux:badge size="sm" color="zinc">
+                                Qty: {{ $item->quantity }}{{ $item->unit ? ' '.$item->unit : '' }}
+                            </flux:badge>
                         </div>
                         <flux:badge size="sm" :color="$isComplete ? 'green' : 'amber'">
                             {{ $isComplete ? 'Lengkap' : 'Belum Lengkap' }}
                         </flux:badge>
                     </div>
 
+                    @if ($item->description)
+                        <p class="mt-1 text-xs text-zinc-600 dark:text-zinc-400">{{ $item->description }}</p>
+                    @endif
+
                     @if ($doc)
                         <div class="mt-2 flex flex-wrap items-center gap-3 text-xs text-zinc-600 dark:text-zinc-400">
-                            <span>Foto: <strong>{{ $imgCount }}</strong></span>
-                            <span>Video: <strong>{{ $vidCount }}</strong></span>
+                            <span>Foto: <strong>{{ $imgCount }}/3</strong></span>
+                            <span>Video: <strong>{{ $vidCount }}/1</strong></span>
                             @if ($doc->status_label)
                                 <span>Kondisi: <strong>{{ $doc->status_label }}</strong></span>
                             @endif
-                            <span>
-                                GPS: <span class="font-mono">{{ $doc->latitude }}, {{ $doc->longitude }}</span>
-                                @if ($doc->accuracy_m !== null)
-                                    (&plusmn;{{ round($doc->accuracy_m) }} m)
-                                @endif
-                            </span>
-                            <a
-                                href="https://www.google.com/maps?q={{ $doc->latitude }},{{ $doc->longitude }}"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                class="text-blue-600 underline dark:text-blue-400"
-                            >
-                                Google Maps
-                            </a>
-                            <a
-                                href="https://www.openstreetmap.org/?mlat={{ $doc->latitude }}&mlon={{ $doc->longitude }}#map=17/{{ $doc->latitude }}/{{ $doc->longitude }}"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                class="text-blue-600 underline dark:text-blue-400"
-                            >
-                                OpenStreetMap
-                            </a>
                         </div>
 
                         @if ($doc->notes)

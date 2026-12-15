@@ -35,24 +35,12 @@ new #[Layout('components.layouts.app')] class extends Component {
     public array $photos = [];
 
     /** @var array<int, mixed> */
-    public array $newPhotos = [];
-
-    /** @var array<int, mixed> */
     public array $videos = [];
 
-    /** @var array<int, mixed> */
-    public array $newVideos = [];
+    public mixed $uploadFile = null;
 
     /** @var array<int, int> */
     public array $removeMediaIds = [];
-
-    public string $capturedLatitude = '';
-
-    public string $capturedLongitude = '';
-
-    public string $locationAccuracyM = '';
-
-    public string $capturedAt = '';
 
     public function mount(Activity $activity): void
     {
@@ -111,48 +99,77 @@ new #[Layout('components.layouts.app')] class extends Component {
 
         $this->resetValidation();
         $this->activeItemId = $item->id;
-        $this->activeItemTitle = "{$item->item_code} — {$item->item_name}";
+        $qtyUnit = trim($item->quantity.' '.($item->unit ?? ''));
+        $this->activeItemTitle = "{$item->item_code} — {$item->item_name} ({$qtyUnit})";
         $this->status_label = (string) ($existing?->status_label ?? 'Lengkap / Baik');
         $this->notes = (string) ($existing?->notes ?? '');
         $this->photos = [];
-        $this->newPhotos = [];
         $this->videos = [];
-        $this->newVideos = [];
+        $this->uploadFile = null;
         $this->removeMediaIds = [];
-        $this->capturedLatitude = $existing?->latitude !== null ? (string) $existing->latitude : '';
-        $this->capturedLongitude = $existing?->longitude !== null ? (string) $existing->longitude : '';
-        $this->locationAccuracyM = $existing?->accuracy_m !== null ? (string) $existing->accuracy_m : '';
-        $this->capturedAt = $existing?->captured_at?->toIso8601String() ?? '';
         $this->showItemModal = true;
-
-        $this->dispatch('gps-refresh-requested');
     }
 
-    public function updatedNewPhotos(): void
+    public function updatedUploadFile(): void
     {
-        if ($this->newPhotos === []) {
+        if ($this->uploadFile === null) {
             return;
         }
 
-        $this->validate([
-            'newPhotos' => ['array', 'max:10'],
-            'newPhotos.*' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
-        ], [
-            'newPhotos.*.image' => 'Setiap foto harus berupa gambar yang valid.',
-            'newPhotos.*.mimes' => 'Format foto harus JPG, JPEG, PNG, atau WEBP.',
-            'newPhotos.*.max' => 'Ukuran setiap foto maksimal 5 MB.',
-        ]);
+        $this->resetValidation('uploadFile');
+        $file = $this->uploadFile;
+        $mime = strtolower((string) $file->getMimeType());
+        $ext = strtolower((string) $file->getClientOriginalExtension());
+        $isImage = str_starts_with($mime, 'image/') || in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true);
+        $isVideo = str_starts_with($mime, 'video/') || in_array($ext, ['mp4', 'mov', 'webm'], true);
 
-        foreach ($this->newPhotos as $file) {
+        if ($isImage) {
+            $this->validate([
+                'uploadFile' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            ], [
+                'uploadFile.image' => 'File foto harus berupa gambar yang valid.',
+                'uploadFile.mimes' => 'Format foto harus JPG, JPEG, PNG, atau WEBP.',
+                'uploadFile.max' => 'Ukuran setiap foto maksimal 5 MB.',
+            ]);
+
             if (count($this->photos) >= 10) {
+                $this->uploadFile = null;
                 $this->addError('photos', 'Maksimal 10 foto per item.');
-                break;
+
+                return;
             }
+
             $this->photos[] = $file;
+            $this->uploadFile = null;
+            $this->resetValidation('photos');
+
+            return;
         }
 
-        $this->newPhotos = [];
-        $this->resetValidation('photos');
+        if ($isVideo) {
+            $this->validate([
+                'uploadFile' => ['required', 'file', 'mimes:mp4,mov,webm', 'max:30720'],
+            ], [
+                'uploadFile.mimes' => 'Format video harus MP4, MOV, atau WEBM.',
+                'uploadFile.max' => 'Ukuran setiap video maksimal 30 MB.',
+            ]);
+
+            if (count($this->videos) >= 3) {
+                $this->uploadFile = null;
+                $this->addError('videos', 'Maksimal 3 video per item.');
+
+                return;
+            }
+
+            $this->videos[] = $file;
+            $this->uploadFile = null;
+            $this->resetValidation('videos');
+
+            return;
+        }
+
+        $this->uploadFile = null;
+        $this->addError('uploadFile', 'Format file tidak didukung. Gunakan foto (JPG/PNG/WEBP) atau video (MP4/MOV/WEBM).');
     }
 
     public function removePendingPhoto(int $index): void
@@ -161,32 +178,6 @@ new #[Layout('components.layouts.app')] class extends Component {
             unset($this->photos[$index]);
             $this->photos = array_values($this->photos);
         }
-    }
-
-    public function updatedNewVideos(): void
-    {
-        if ($this->newVideos === []) {
-            return;
-        }
-
-        $this->validate([
-            'newVideos' => ['array', 'max:3'],
-            'newVideos.*' => ['required', 'file', 'mimes:mp4,mov,webm', 'max:30720'],
-        ], [
-            'newVideos.*.mimes' => 'Format video harus MP4, MOV, atau WEBM.',
-            'newVideos.*.max' => 'Ukuran setiap video maksimal 30 MB.',
-        ]);
-
-        foreach ($this->newVideos as $file) {
-            if (count($this->videos) >= 3) {
-                $this->addError('videos', 'Maksimal 3 video per item.');
-                break;
-            }
-            $this->videos[] = $file;
-        }
-
-        $this->newVideos = [];
-        $this->resetValidation('videos');
     }
 
     public function removePendingVideo(int $index): void
@@ -219,13 +210,6 @@ new #[Layout('components.layouts.app')] class extends Component {
             'notes' => ['nullable', 'string', 'max:2000'],
             'photos.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'videos.*' => ['file', 'mimes:mp4,mov,webm', 'max:30720'],
-            'capturedLatitude' => ['required', 'numeric', 'between:-90,90'],
-            'capturedLongitude' => ['required', 'numeric', 'between:-180,180'],
-            'locationAccuracyM' => ['nullable', 'numeric', 'min:0'],
-            'capturedAt' => ['nullable', 'date'],
-        ], [
-            'capturedLatitude.required' => 'Koordinat GPS wajib dikunci sebelum menyimpan dokumentasi item.',
-            'capturedLongitude.required' => 'Koordinat GPS wajib dikunci sebelum menyimpan dokumentasi item.',
         ]);
 
         $service->saveItemDocumentation(Auth::user(), $this->activity, $item, [
@@ -234,15 +218,12 @@ new #[Layout('components.layouts.app')] class extends Component {
             'photos' => $this->photos,
             'videos' => $this->videos,
             'remove_media_ids' => $this->removeMediaIds,
-            'latitude' => $this->capturedLatitude,
-            'longitude' => $this->capturedLongitude,
-            'accuracy_m' => $this->locationAccuracyM,
-            'captured_at' => $this->capturedAt ?: now()->toIso8601String(),
         ]);
 
         $this->showItemModal = false;
         $this->photos = [];
         $this->videos = [];
+        $this->uploadFile = null;
         $this->removeMediaIds = [];
         session()->flash('status', "Dokumentasi item {$item->item_code} berhasil disimpan.");
     }
@@ -393,29 +374,16 @@ new #[Layout('components.layouts.app')] class extends Component {
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-            @can('monitoring.download')
-                @if ($activityModel->berita_acara_pdf_path)
-                    <flux:button
-                        size="sm"
-                        variant="filled"
-                        icon="document-arrow-down"
-                        :href="route('monitoring.download.berita-acara', $activityModel)"
-                    >
-                        Unduh PDF
-                    </flux:button>
-                @endif
-
-                @if ($hasDownloadableFiles)
-                    <flux:button
-                        size="sm"
-                        variant="filled"
-                        icon="archive-box-arrow-down"
-                        :href="route('monitoring.download.activity-zip', $activityModel)"
-                    >
-                        Unduh ZIP Kegiatan
-                    </flux:button>
-                @endif
-            @endcan
+            @if (auth()->user()?->canAny(['monitoring.download', 'activities.download-zip']) && $hasDownloadableFiles)
+                <flux:button
+                    size="sm"
+                    variant="filled"
+                    icon="archive-box-arrow-down"
+                    :href="route('monitoring.download.activity-zip', $activityModel)"
+                >
+                    Unduh ZIP Kegiatan
+                </flux:button>
+            @endif
 
             @if ($canEdit && auth()->user()?->can('activities.submit'))
                 <flux:button
@@ -565,7 +533,7 @@ new #[Layout('components.layouts.app')] class extends Component {
                                             <div class="flex flex-wrap items-center gap-1.5">
                                                 <flux:badge size="sm" :color="$att->status->badgeColor()">{{ $att->status->label() }}</flux:badge>
                                                 <span class="text-[11px] text-zinc-500 dark:text-zinc-400">
-                                                    {{ $att->attendance_date?->format('d M Y') }} &bull; {{ $att->captured_at?->timezone('Asia/Jakarta')->format('H:i') }} WIB
+                                                    {{ $att->attendance_date?->format('d M Y') }} &bull; {{ ($att->captured_at ?? $att->created_at)?->timezone('Asia/Jakarta')->format('H:i') }} WIB
                                                 </span>
                                             </div>
                                         @else
@@ -577,14 +545,6 @@ new #[Layout('components.layouts.app')] class extends Component {
                                             <div class="flex flex-wrap items-center gap-2.5">
                                                 <a href="{{ $photoUrl }}" target="_blank" rel="noopener noreferrer" class="shrink-0">
                                                     <img src="{{ $photoUrl }}" alt="Absensi {{ $member['name'] }}" class="h-8 w-8 rounded object-cover" />
-                                                </a>
-                                                <a
-                                                    href="https://www.google.com/maps?q={{ $att->latitude }},{{ $att->longitude }}"
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    class="text-blue-600 underline dark:text-blue-400"
-                                                >
-                                                    GPS
                                                 </a>
                                                 @can('monitoring.download')
                                                     <a
@@ -609,7 +569,7 @@ new #[Layout('components.layouts.app')] class extends Component {
     </div>
 
     <!-- Berita Acara PDF -->
-    <div class="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
+    <div class="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-700 dark:bg-zinc-900">
         <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
                 <flux:heading size="lg">Berkas Berita Acara (PDF)</flux:heading>
@@ -623,14 +583,15 @@ new #[Layout('components.layouts.app')] class extends Component {
                         <span class="text-zinc-500">
                             Diunggah {{ $activityModel->berita_acara_uploaded_at?->timezone('Asia/Jakarta')->format('d M Y H:i') }} WIB
                         </span>
-                        <a
-                            href="{{ asset('storage/'.ltrim($activityModel->berita_acara_pdf_path, '/')) }}"
+                        <flux:button
+                            size="sm"
+                            variant="filled"
+                            icon="arrow-top-right-on-square"
+                            :href="asset('storage/'.ltrim($activityModel->berita_acara_pdf_path, '/'))"
                             target="_blank"
-                            rel="noopener noreferrer"
-                            class="font-semibold text-blue-600 underline dark:text-blue-400"
                         >
-                            Lihat / Unduh Berita Acara PDF
-                        </a>
+                            Buka PDF di Tab Baru
+                        </flux:button>
                     </div>
                 @else
                     <div class="mt-2 text-xs text-amber-600 dark:text-amber-400">
@@ -658,6 +619,16 @@ new #[Layout('components.layouts.app')] class extends Component {
                 </form>
             @endif
         </div>
+
+        @if ($summary['has_pdf'])
+            <div class="overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-700">
+                <iframe
+                    src="{{ asset('storage/'.ltrim($activityModel->berita_acara_pdf_path, '/')) }}"
+                    class="h-[420px] w-full bg-zinc-100 dark:bg-zinc-800"
+                    title="Pratinjau Berita Acara PDF"
+                ></iframe>
+            </div>
+        @endif
     </div>
 
     <!-- Daftar Item Wajib Dokumentasi -->
@@ -666,7 +637,7 @@ new #[Layout('components.layouts.app')] class extends Component {
             <div>
                 <flux:heading size="lg">Dokumentasi Seluruh Item Titik Lokasi</flux:heading>
                 <p class="text-xs text-zinc-500 dark:text-zinc-400">
-                    Setiap item wajib memiliki minimal 1 foto, minimal 1 video, dan koordinat GPS.
+                    Setiap item wajib memiliki minimal 3 foto dan minimal 1 video bukti.
                 </p>
             </div>
             <flux:badge size="sm" :color="$summary['total_items'] > 0 && $summary['completed_items'] === $summary['total_items'] ? 'green' : 'amber'">
@@ -680,7 +651,7 @@ new #[Layout('components.layouts.app')] class extends Component {
                     $doc = $docsByItemId->get($item->id);
                     $imgCount = $doc ? $doc->imageMedia->count() : 0;
                     $vidCount = $doc ? $doc->videoMedia->count() : 0;
-                    $isComplete = $doc !== null && $imgCount >= 1 && $vidCount >= 1 && $doc->latitude !== null;
+                    $isComplete = $doc !== null && $imgCount >= 3 && $vidCount >= 1;
                 @endphp
                 <div wire:key="act-item-{{ $item->id }}" class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
                     <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -688,19 +659,22 @@ new #[Layout('components.layouts.app')] class extends Component {
                             <div class="flex flex-wrap items-center gap-2">
                                 <span class="font-mono text-xs font-semibold text-zinc-700 dark:text-zinc-300">{{ $item->item_code }}</span>
                                 <span class="font-semibold text-zinc-900 dark:text-zinc-100">{{ $item->item_name }}</span>
-                                @if ($item->unit)
-                                    <flux:badge size="sm" color="zinc">{{ $item->unit }}</flux:badge>
-                                @endif
+                                <flux:badge size="sm" color="zinc">
+                                    Qty: {{ $item->quantity }}{{ $item->unit ? ' '.$item->unit : '' }}
+                                </flux:badge>
                                 <flux:badge size="sm" :color="$isComplete ? 'green' : 'amber'">
                                     {{ $isComplete ? 'Lengkap' : 'Belum Lengkap' }}
                                 </flux:badge>
                             </div>
 
+                            @if ($item->description)
+                                <p class="mt-1 text-xs text-zinc-600 dark:text-zinc-400">{{ $item->description }}</p>
+                            @endif
+
                             @if ($doc)
                                 <div class="mt-2 flex flex-wrap gap-3 text-xs text-zinc-600 dark:text-zinc-400">
-                                    <span>Foto: <strong>{{ $imgCount }}</strong></span>
-                                    <span>Video: <strong>{{ $vidCount }}</strong></span>
-                                    <span>GPS: <span class="font-mono">{{ $doc->latitude }}, {{ $doc->longitude }}</span></span>
+                                    <span>Foto: <strong>{{ $imgCount }}/3</strong></span>
+                                    <span>Video: <strong>{{ $vidCount }}/1</strong></span>
                                     @if ($doc->status_label)
                                         <span>Kondisi: <strong>{{ $doc->status_label }}</strong></span>
                                     @endif
@@ -765,95 +739,213 @@ new #[Layout('components.layouts.app')] class extends Component {
             </div>
 
             @if ($activeExistingDoc && $activeExistingDoc->media->isNotEmpty())
-                <div class="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-700 dark:bg-zinc-800/40">
+                <div class="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-700 dark:bg-zinc-800/40">
                     <div class="text-xs font-semibold text-zinc-700 dark:text-zinc-300">Media Tersimpan Saat Ini (klik untuk tandai hapus):</div>
-                    <div class="flex flex-wrap gap-2">
+                    <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                         @foreach ($activeExistingDoc->media as $media)
                             @php
                                 $markedForRemoval = in_array($media->id, $removeMediaIds, true);
+                                $mediaUrl = asset('storage/'.ltrim($media->file_path, '/'));
+                                $isImage = $media->media_type === \App\Enums\DocumentationMediaType::Image;
                             @endphp
-                            <button
-                                type="button"
-                                wire:click="toggleRemoveExistingMedia({{ $media->id }})"
-                                class="rounded-lg border px-2.5 py-1 text-xs transition {{ $markedForRemoval ? 'border-rose-500 bg-rose-50 text-rose-700 line-through dark:bg-rose-950/50 dark:text-rose-300' : 'border-zinc-300 bg-white text-zinc-700 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-200' }}"
-                            >
-                                {{ $media->media_type->label() }} #{{ $media->id }}
-                            </button>
+
+                            @if ($isImage)
+                                <button
+                                    type="button"
+                                    wire:key="existing-media-{{ $media->id }}"
+                                    wire:click="toggleRemoveExistingMedia({{ $media->id }})"
+                                    class="group relative flex flex-col overflow-hidden rounded-lg border text-left transition {{ $markedForRemoval ? 'border-rose-500 bg-rose-50 dark:bg-rose-950/50' : 'border-zinc-300 bg-white hover:border-zinc-400 dark:border-zinc-600 dark:bg-zinc-900' }}"
+                                >
+                                    <div class="relative aspect-video w-full overflow-hidden bg-zinc-100 dark:bg-zinc-800">
+                                        <img
+                                            src="{{ $mediaUrl }}"
+                                            alt="Foto #{{ $media->id }}"
+                                            class="h-full w-full object-cover transition {{ $markedForRemoval ? 'opacity-40 grayscale' : 'group-hover:scale-105' }}"
+                                        />
+                                        @if ($markedForRemoval)
+                                            <span class="absolute inset-0 flex items-center justify-center bg-rose-950/40 text-[11px] font-semibold text-white">
+                                                Akan Dihapus
+                                            </span>
+                                        @endif
+                                    </div>
+                                    <div class="flex items-center justify-between gap-1 px-2 py-1.5 text-[11px] {{ $markedForRemoval ? 'text-rose-700 line-through dark:text-rose-300' : 'text-zinc-700 dark:text-zinc-200' }}">
+                                        <span class="truncate font-medium">{{ $media->media_type->label() }} #{{ $media->id }}</span>
+                                        <span class="shrink-0 text-[10px] {{ $markedForRemoval ? 'text-rose-600 dark:text-rose-300' : 'text-zinc-400' }}">
+                                            {{ $markedForRemoval ? 'Batal' : 'Hapus' }}
+                                        </span>
+                                    </div>
+                                </button>
+                            @else
+                                <div
+                                    wire:key="existing-media-{{ $media->id }}"
+                                    class="flex flex-col overflow-hidden rounded-lg border transition {{ $markedForRemoval ? 'border-rose-500 bg-rose-50 dark:bg-rose-950/50' : 'border-zinc-300 bg-white dark:border-zinc-600 dark:bg-zinc-900' }}"
+                                >
+                                    <div class="relative aspect-video w-full bg-black">
+                                        <video
+                                            controls
+                                            preload="metadata"
+                                            class="h-full w-full {{ $markedForRemoval ? 'opacity-45' : '' }}"
+                                        >
+                                            <source src="{{ $mediaUrl }}" type="{{ $media->mime_type }}" />
+                                        </video>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        wire:click="toggleRemoveExistingMedia({{ $media->id }})"
+                                        class="flex w-full items-center justify-between gap-1 px-2 py-1.5 text-left text-[11px] transition {{ $markedForRemoval ? 'text-rose-700 line-through dark:text-rose-300' : 'text-zinc-700 hover:bg-zinc-50 dark:text-zinc-200 dark:hover:bg-zinc-800' }}"
+                                    >
+                                        <span class="truncate font-medium">{{ $media->media_type->label() }} #{{ $media->id }}</span>
+                                        <span class="shrink-0 text-[10px] font-semibold {{ $markedForRemoval ? 'text-rose-600 dark:text-rose-300' : 'text-rose-600 dark:text-rose-400' }}">
+                                            {{ $markedForRemoval ? 'Batal Hapus' : 'Tandai Hapus' }}
+                                        </span>
+                                    </button>
+                                </div>
+                            @endif
                         @endforeach
                     </div>
                 </div>
             @endif
 
-            <div class="grid gap-4 sm:grid-cols-2">
-                <div class="space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">
-                    <label class="block text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                        Tambah Foto Bukti (Min. 1, Maks. 10 foto &bull; 5 MB/foto)
-                    </label>
-                    <input
-                        type="file"
-                        wire:model="newPhotos"
-                        multiple
-                        accept="image/jpeg,image/png,image/webp"
-                        capture="environment"
-                        class="block w-full text-xs text-zinc-600 file:mr-2 file:rounded file:border-0 file:bg-zinc-900 file:px-2.5 file:py-1.5 file:text-xs file:font-semibold file:text-white dark:text-zinc-300 dark:file:bg-zinc-100 dark:file:text-zinc-900"
-                    />
-                    @error('newPhotos.*') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
-                    @error('photos') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
+            @php
+                $existingPhotoCount = $activeExistingDoc
+                    ? $activeExistingDoc->media->where('media_type', \App\Enums\DocumentationMediaType::Image)->whereNotIn('id', $removeMediaIds)->count()
+                    : 0;
+                $existingVideoCount = $activeExistingDoc
+                    ? $activeExistingDoc->media->where('media_type', \App\Enums\DocumentationMediaType::Video)->whereNotIn('id', $removeMediaIds)->count()
+                    : 0;
+                $totalPhotos = $existingPhotoCount + count($photos);
+                $totalVideos = $existingVideoCount + count($videos);
+            @endphp
 
-                    @if ($photos !== [])
-                        <div class="flex flex-wrap gap-2 pt-1">
-                            @foreach ($photos as $idx => $photoFile)
-                                <div class="relative">
-                                    <img src="{{ $photoFile->temporaryUrl() }}" class="h-14 w-14 rounded object-cover" />
-                                    <button
-                                        type="button"
-                                        wire:click="removePendingPhoto({{ $idx }})"
-                                        class="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-rose-600 text-[10px] text-white"
-                                    >
-                                        &times;
-                                    </button>
-                                </div>
-                            @endforeach
-                        </div>
-                    @endif
-                </div>
-
-                <div class="space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">
-                    <label class="block text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                        Tambah Video Bukti (Min. 1, Maks. 3 video &bull; 30 MB/video)
-                    </label>
-                    <input
-                        type="file"
-                        wire:model="newVideos"
-                        multiple
-                        accept="video/mp4,video/quicktime,video/webm"
-                        capture="environment"
-                        class="block w-full text-xs text-zinc-600 file:mr-2 file:rounded file:border-0 file:bg-zinc-900 file:px-2.5 file:py-1.5 file:text-xs file:font-semibold file:text-white dark:text-zinc-300 dark:file:bg-zinc-100 dark:file:text-zinc-900"
-                    />
-                    @error('newVideos.*') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
-                    @error('videos') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
-
-                    @if ($videos !== [])
-                        <div class="space-y-1 pt-1">
-                            @foreach ($videos as $idx => $videoFile)
-                                <div class="flex items-center justify-between rounded bg-zinc-100 px-2 py-1 text-xs dark:bg-zinc-800">
-                                    <span class="truncate">{{ $videoFile->getClientOriginalName() }}</span>
-                                    <button type="button" wire:click="removePendingVideo({{ $idx }})" class="ml-2 text-rose-600">Hapus</button>
-                                </div>
-                            @endforeach
-                        </div>
-                    @endif
-                </div>
+            <div class="flex flex-wrap gap-2">
+                <flux:badge size="sm" :color="$totalPhotos >= 3 ? 'green' : 'amber'">
+                    Foto: {{ $totalPhotos }} / 3 minimal
+                </flux:badge>
+                <flux:badge size="sm" :color="$totalVideos >= 1 ? 'green' : 'amber'">
+                    Video: {{ $totalVideos }} / 1 minimal
+                </flux:badge>
             </div>
 
-            <div x-show="isUploading" x-cloak class="space-y-1">
-                <div class="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-700">
-                    <div class="h-full bg-emerald-600 transition-all" :style="`width: ${uploadProgress}%`"></div>
-                </div>
-                <div class="text-[11px] text-zinc-500">Mengunggah media... <span x-text="uploadProgress"></span>%</div>
-            </div>
+            <div
+                x-data="{
+                    isDragging: false,
+                    queueUploading: false,
+                    queueIndex: 0,
+                    queueTotal: 0,
+                    currentFileProgress: 0,
+                    handleFiles(fileList) {
+                        const files = Array.from(fileList || []);
+                        if (!files.length || this.queueUploading) return;
+                        this.queueUploading = true;
+                        this.queueTotal = files.length;
+                        this.queueIndex = 0;
 
-            <x-gps-capture-box title="Koordinat GPS Dokumentasi Item" :autoStart="false" />
+                        const uploadNext = (idx) => {
+                            if (idx >= files.length) {
+                                this.queueUploading = false;
+                                this.currentFileProgress = 0;
+                                return;
+                            }
+                            this.queueIndex = idx + 1;
+                            this.currentFileProgress = 0;
+                            $wire.upload(
+                                'uploadFile',
+                                files[idx],
+                                () => uploadNext(idx + 1),
+                                () => uploadNext(idx + 1),
+                                (event) => {
+                                    this.currentFileProgress = event.detail.progress;
+                                }
+                            );
+                        };
+                        uploadNext(0);
+                    }
+                }"
+                class="space-y-3"
+            >
+                <label
+                    @dragover.prevent="isDragging = true"
+                    @dragleave.prevent="isDragging = false"
+                    @drop.prevent="isDragging = false; handleFiles($event.dataTransfer.files)"
+                    :class="isDragging ? 'border-zinc-900 bg-zinc-100 dark:border-zinc-200 dark:bg-zinc-800' : 'border-zinc-300 bg-zinc-50 hover:bg-zinc-100/70 dark:border-zinc-700 dark:bg-zinc-800/40 dark:hover:bg-zinc-800/70'"
+                    class="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed p-5 text-center transition"
+                >
+                    <input
+                        type="file"
+                        multiple
+                        accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm"
+                        class="hidden"
+                        @change="handleFiles($event.target.files); $event.target.value = ''"
+                    />
+                    <div class="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                        Seret &amp; lepas Foto + Video di sini, atau klik untuk memilih file
+                    </div>
+                    <div class="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        Foto: JPG/PNG/WEBP (maks. 5 MB/foto, min. 3) &bull; Video: MP4/MOV/WEBM (maks. 30 MB/video, min. 1)
+                    </div>
+                </label>
+
+                <div x-show="queueUploading" x-cloak class="space-y-1">
+                    <div class="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-700">
+                        <div class="h-full bg-emerald-600 transition-all" :style="`width: ${currentFileProgress}%`"></div>
+                    </div>
+                    <div class="text-[11px] text-zinc-500">
+                        Mengunggah file <span x-text="queueIndex"></span> dari <span x-text="queueTotal"></span> (<span x-text="currentFileProgress"></span>%)...
+                    </div>
+                </div>
+
+                @error('uploadFile') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
+                @error('photos') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
+                @error('photos.*') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
+                @error('videos') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
+                @error('videos.*') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
+
+                @if ($photos !== [] || $videos !== [])
+                    <div class="grid gap-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-700 sm:grid-cols-2">
+                        <div>
+                            <div class="mb-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                                Foto Baru ({{ count($photos) }})
+                            </div>
+                            @if ($photos !== [])
+                                <div class="flex flex-wrap gap-2">
+                                    @foreach ($photos as $idx => $photoFile)
+                                        <div class="relative">
+                                            <img src="{{ $photoFile->temporaryUrl() }}" class="h-14 w-14 rounded object-cover" />
+                                            <button
+                                                type="button"
+                                                wire:click="removePendingPhoto({{ $idx }})"
+                                                class="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-rose-600 text-[10px] text-white"
+                                            >
+                                                &times;
+                                            </button>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @else
+                                <p class="text-[11px] text-zinc-400">Belum ada foto baru ditambahkan.</p>
+                            @endif
+                        </div>
+
+                        <div>
+                            <div class="mb-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                                Video Baru ({{ count($videos) }})
+                            </div>
+                            @if ($videos !== [])
+                                <div class="space-y-1">
+                                    @foreach ($videos as $idx => $videoFile)
+                                        <div class="flex items-center justify-between rounded bg-zinc-100 px-2 py-1 text-xs dark:bg-zinc-800">
+                                            <span class="truncate">{{ $videoFile->getClientOriginalName() }}</span>
+                                            <button type="button" wire:click="removePendingVideo({{ $idx }})" class="ml-2 text-rose-600">Hapus</button>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @else
+                                <p class="text-[11px] text-zinc-400">Belum ada video baru ditambahkan.</p>
+                            @endif
+                        </div>
+                    </div>
+                @endif
+            </div>
 
             <div class="grid gap-4 sm:grid-cols-2">
                 <flux:input wire:model="status_label" label="Label Kondisi Item (Opsional)" placeholder="Lengkap / Terpasang" />

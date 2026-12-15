@@ -182,8 +182,6 @@ class ActivityDocumentationService
             ]);
         }
 
-        $gps = $this->validateAndNormalizeGps($payload);
-
         $newPhotos = array_values(array_filter(
             $payload['photos'] ?? [],
             fn (mixed $file): bool => $file instanceof UploadedFile,
@@ -223,9 +221,9 @@ class ActivityDocumentationService
         $finalPhotoCount = $remainingExistingPhotos + count($newPhotos);
         $finalVideoCount = $remainingExistingVideos + count($newVideos);
 
-        if ($finalPhotoCount < 1) {
+        if ($finalPhotoCount < 3) {
             throw ValidationException::withMessages([
-                'photos' => 'Setiap item wajib memiliki minimal 1 foto bukti.',
+                'photos' => 'Setiap item wajib memiliki minimal 3 foto bukti.',
             ]);
         }
 
@@ -256,7 +254,6 @@ class ActivityDocumentationService
                 $activity,
                 $item,
                 $payload,
-                $gps,
                 $newPhotos,
                 $newVideos,
                 $removeMediaIds,
@@ -278,10 +275,10 @@ class ActivityDocumentationService
                         'uploaded_by_user_id' => $actor->id,
                         'status_label' => $statusLabel !== '' ? $statusLabel : null,
                         'notes' => $notes !== '' ? $notes : null,
-                        'latitude' => $gps['latitude'],
-                        'longitude' => $gps['longitude'],
-                        'accuracy_m' => $gps['accuracy_m'],
-                        'captured_at' => $gps['captured_at'],
+                        'latitude' => null,
+                        'longitude' => null,
+                        'accuracy_m' => null,
+                        'captured_at' => now(),
                     ],
                 );
 
@@ -449,9 +446,7 @@ class ActivityDocumentationService
         foreach ($items as $item) {
             $doc = $docsByItemId->get($item->id);
             $isItemComplete = $doc !== null
-                && $doc->latitude !== null
-                && $doc->longitude !== null
-                && $doc->image_media_count >= 1
+                && $doc->image_media_count >= 3
                 && $doc->video_media_count >= 1;
 
             if ($isItemComplete) {

@@ -117,12 +117,30 @@ new #[Layout('components.layouts.app')] class extends Component {
     <div class="grid gap-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900 sm:grid-cols-3">
         <flux:input wire:model.live.debounce.300ms="search" label="Cari Judul Kegiatan" placeholder="Cari judul kegiatan..." />
 
-        <flux:select wire:model.live="locationFilter" label="Titik Lokasi Tugas">
-            <option value="">Semua Titik Lokasi ({{ $supervisorLocations->count() }})</option>
-            @foreach ($supervisorLocations as $loc)
-                <option value="{{ $loc->id }}">{{ $loc->location_code }} — {{ $loc->location_name }}</option>
-            @endforeach
-        </flux:select>
+        @if (auth()->user()?->hasAnyRole(['koordinator', 'pengawas']))
+            @php
+                $assignedLoc = $supervisorLocations->first();
+            @endphp
+            <div class="flex flex-col justify-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs dark:border-zinc-700 dark:bg-zinc-800/50">
+                <span class="text-zinc-500 dark:text-zinc-400">Titik Lokasi Tugas</span>
+                @if ($assignedLoc)
+                    <div>
+                        <flux:badge size="sm" color="zinc">{{ $assignedLoc->location_code }} &mdash; {{ $assignedLoc->location_name }}</flux:badge>
+                    </div>
+                @else
+                    <div>
+                        <flux:badge size="sm" color="amber">Belum Ditugaskan</flux:badge>
+                    </div>
+                @endif
+            </div>
+        @else
+            <flux:select wire:model.live="locationFilter" label="Titik Lokasi Tugas">
+                <option value="">Semua Titik Lokasi ({{ $supervisorLocations->count() }})</option>
+                @foreach ($supervisorLocations as $loc)
+                    <option value="{{ $loc->id }}">{{ $loc->location_code }} — {{ $loc->location_name }}</option>
+                @endforeach
+            </flux:select>
+        @endif
 
         <flux:select wire:model.live="statusFilter" label="Filter Status">
             <option value="">Semua Status</option>

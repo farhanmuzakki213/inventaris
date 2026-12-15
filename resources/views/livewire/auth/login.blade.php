@@ -7,7 +7,10 @@ new #[Layout('components.layouts.auth')] class extends Component {
     public function with(): array
     {
         return [
-            'portals' => config('auth_portals.portals', []),
+            'portals' => array_filter(
+                config('auth_portals.portals', []),
+                fn (array $portal): bool => $portal['show_in_portal'] ?? true,
+            ),
         ];
     }
 }; ?>

@@ -9,11 +9,13 @@ use App\Enums\AttendanceSubjectType;
 use App\Models\Activity;
 use App\Models\ActivityReviewLog;
 use App\Models\ArchiveExportJob;
+use App\Models\Attendance;
 use App\Models\Event;
 use App\Models\EventLocation;
 use App\Models\EventLocationAssignment;
 use App\Models\EventLocationItem;
 use App\Models\FieldMember;
+use App\Models\ItemDocumentationMedia;
 use App\Models\MonitoringDownloadLog;
 use App\Models\User;
 use App\Services\ActivityDocumentationService;
@@ -34,9 +36,11 @@ class ManualTestSeeder extends Seeder
     public function run(): void
     {
         $this->cleanPreviousTestFiles();
+        $this->cleanPreviousDatabaseRecords();
 
         $this->call([
-            DatabaseSeeder::class,
+            RolePermissionSeeder::class,
+            UserSeeder::class,
         ]);
 
         $samples = $this->resolveSampleFiles();
@@ -69,21 +73,108 @@ class ManualTestSeeder extends Seeder
         );
         $pengawas2->syncRoles(['pengawas']);
 
-        // 2. Event 1 locations (from EventDemoSeeder) + Event 2 (multi-event testing)
-        $event1 = Event::where('code', 'EV-CPNS-2026')->firstOrFail();
-        $pku1 = EventLocation::where('event_id', $event1->id)->where('location_code', 'PKU-01')->firstOrFail();
-        $pku2 = EventLocation::where('event_id', $event1->id)->where('location_code', 'PKU-02')->firstOrFail();
+        $koordinator3 = User::updateOrCreate(
+            ['email' => 'koordinator3@event.test'],
+            [
+                'name' => 'Koordinator Lapangan 3',
+                'password' => Hash::make('password'),
+                'is_active' => true,
+                'email_verified_at' => now(),
+            ],
+        );
+        $koordinator3->syncRoles(['koordinator']);
 
-        EventLocationAssignment::firstOrCreate([
+        $pengawas3 = User::updateOrCreate(
+            ['email' => 'pengawas3@event.test'],
+            [
+                'name' => 'Pengawas Lapangan 3',
+                'password' => Hash::make('password'),
+                'is_active' => true,
+                'email_verified_at' => now(),
+            ],
+        );
+        $pengawas3->syncRoles(['pengawas']);
+
+        $koordinator4 = User::updateOrCreate(
+            ['email' => 'koordinator4@event.test'],
+            [
+                'name' => 'Koordinator Lapangan 4',
+                'password' => Hash::make('password'),
+                'is_active' => true,
+                'email_verified_at' => now(),
+            ],
+        );
+        $koordinator4->syncRoles(['koordinator']);
+
+        $pengawas4 = User::updateOrCreate(
+            ['email' => 'pengawas4@event.test'],
+            [
+                'name' => 'Pengawas Lapangan 4',
+                'password' => Hash::make('password'),
+                'is_active' => true,
+                'email_verified_at' => now(),
+            ],
+        );
+        $pengawas4->syncRoles(['pengawas']);
+
+        // 2. Event 1 (EV-CPNS-2026: PKU-01 & PKU-02) + Event 2 (EV-PPPK-2026: JKT-01 & SBY-01)
+        $event1 = Event::create([
+            'code' => 'EV-CPNS-2026',
+            'name' => 'Pelaksanaan Seleksi CPNS 2026',
+            'start_date' => '2026-12-13',
+            'end_date' => '2026-12-20',
+            'description' => 'Event utama multi-lokasi untuk pemantauan absensi, dokumentasi item, dan berita acara kegiatan.',
+        ]);
+
+        $pku1 = EventLocation::create([
+            'event_id' => $event1->id,
+            'location_code' => 'PKU-01',
+            'location_name' => 'Titik Lokasi Pekanbaru 1 (Gedung Utama)',
+            'address' => 'Jl. Jenderal Sudirman No. 101, Pekanbaru',
+            'latitude' => '0.50706770',
+            'longitude' => '101.44777930',
+        ]);
+
+        $pku2 = EventLocation::create([
+            'event_id' => $event1->id,
+            'location_code' => 'PKU-02',
+            'location_name' => 'Titik Lokasi Pekanbaru 2 (Kampus B)',
+            'address' => 'Jl. HR Soebrantas Km 12, Pekanbaru',
+            'latitude' => '0.46489120',
+            'longitude' => '101.38495010',
+        ]);
+
+        EventLocationAssignment::create([
+            'event_location_id' => $pku1->id,
+            'user_id' => $koordinator1->id,
+            'assignment_role' => AssignmentRole::Coordinator->value,
+        ]);
+        EventLocationAssignment::create([
+            'event_location_id' => $pku1->id,
+            'user_id' => $pengawas1->id,
+            'assignment_role' => AssignmentRole::Supervisor->value,
+        ]);
+
+        EventLocationAssignment::create([
             'event_location_id' => $pku2->id,
             'user_id' => $koordinator2->id,
             'assignment_role' => AssignmentRole::Coordinator->value,
         ]);
-        EventLocationAssignment::firstOrCreate([
+        EventLocationAssignment::create([
             'event_location_id' => $pku2->id,
-            'user_id' => $pengawas1->id,
+            'user_id' => $pengawas2->id,
             'assignment_role' => AssignmentRole::Supervisor->value,
         ]);
+
+        foreach ([
+            ['event_location_id' => $pku1->id, 'item_code' => 'ITM-PKU-01-001', 'item_name' => 'Meja Registrasi & Scanner KTP', 'quantity' => 4, 'unit' => 'unit', 'description' => 'Meja registrasi peserta lengkap dengan scanner KTP dan laptop verifikasi.', 'sort_order' => 1],
+            ['event_location_id' => $pku1->id, 'item_code' => 'ITM-PKU-01-002', 'item_name' => 'Server & UPS Ruang CAT Utama', 'quantity' => 2, 'unit' => 'set', 'description' => 'Server lokal ujian CAT beserta UPS cadangan daya utama.', 'sort_order' => 2],
+            ['event_location_id' => $pku1->id, 'item_code' => 'ITM-PKU-01-003', 'item_name' => 'Papan Informasi & Alur Peserta', 'quantity' => 3, 'unit' => 'unit', 'description' => 'Papan petunjuk ruang ujian dan jadwal sesi peserta.', 'sort_order' => 3],
+            ['event_location_id' => $pku2->id, 'item_code' => 'ITM-PKU-02-001', 'item_name' => 'Tenda Tunggu Peserta', 'quantity' => 2, 'unit' => 'unit', 'description' => 'Tenda tunggu peserta di area halaman Kampus B.', 'sort_order' => 1],
+            ['event_location_id' => $pku2->id, 'item_code' => 'ITM-PKU-02-002', 'item_name' => 'Generator Cadangan Lokasi 2', 'quantity' => 1, 'unit' => 'unit', 'description' => 'Genset cadangan berkapasitas minimal 20 kVA.', 'sort_order' => 2],
+        ] as $itemData) {
+            EventLocationItem::create($itemData);
+        }
 
         $event2 = Event::updateOrCreate(
             ['code' => 'EV-PPPK-2026'],
@@ -117,37 +208,39 @@ class ManualTestSeeder extends Seeder
 
         EventLocationAssignment::firstOrCreate([
             'event_location_id' => $jkt1->id,
-            'user_id' => $koordinator2->id,
+            'user_id' => $koordinator3->id,
             'assignment_role' => AssignmentRole::Coordinator->value,
         ]);
         EventLocationAssignment::firstOrCreate([
             'event_location_id' => $jkt1->id,
-            'user_id' => $pengawas2->id,
+            'user_id' => $pengawas3->id,
             'assignment_role' => AssignmentRole::Supervisor->value,
         ]);
 
         EventLocationAssignment::firstOrCreate([
             'event_location_id' => $sby1->id,
-            'user_id' => $koordinator1->id,
+            'user_id' => $koordinator4->id,
             'assignment_role' => AssignmentRole::Coordinator->value,
         ]);
         EventLocationAssignment::firstOrCreate([
             'event_location_id' => $sby1->id,
-            'user_id' => $pengawas1->id,
+            'user_id' => $pengawas4->id,
             'assignment_role' => AssignmentRole::Supervisor->value,
         ]);
 
         foreach ([
-            ['event_location_id' => $jkt1->id, 'item_code' => 'ITM-JKT1-01', 'item_name' => 'Perangkat Biometrik & Face Recognition', 'unit' => 'unit', 'sort_order' => 1],
-            ['event_location_id' => $jkt1->id, 'item_code' => 'ITM-JKT1-02', 'item_name' => 'Router Redundansi & Switch Core', 'unit' => 'set', 'sort_order' => 2],
-            ['event_location_id' => $sby1->id, 'item_code' => 'ITM-SBY1-01', 'item_name' => 'Loket Verifikasi Berkas Peserta', 'unit' => 'unit', 'sort_order' => 1],
-            ['event_location_id' => $sby1->id, 'item_code' => 'ITM-SBY1-02', 'item_name' => 'Server Lokal Ruang CAT', 'unit' => 'set', 'sort_order' => 2],
+            ['event_location_id' => $jkt1->id, 'item_code' => 'ITM-JKT-01-001', 'item_name' => 'Perangkat Biometrik & Face Recognition', 'quantity' => 6, 'unit' => 'unit', 'description' => 'Perangkat verifikasi biometrik peserta di ruang registrasi.', 'sort_order' => 1],
+            ['event_location_id' => $jkt1->id, 'item_code' => 'ITM-JKT-01-002', 'item_name' => 'Router Redundansi & Switch Core', 'quantity' => 2, 'unit' => 'set', 'description' => 'Perangkat jaringan inti dengan jalur cadangan.', 'sort_order' => 2],
+            ['event_location_id' => $sby1->id, 'item_code' => 'ITM-SBY-01-001', 'item_name' => 'Loket Verifikasi Berkas Peserta', 'quantity' => 5, 'unit' => 'unit', 'description' => 'Loket pemeriksaan dokumen fisik peserta.', 'sort_order' => 1],
+            ['event_location_id' => $sby1->id, 'item_code' => 'ITM-SBY-01-002', 'item_name' => 'Server Lokal Ruang CAT', 'quantity' => 2, 'unit' => 'set', 'description' => 'Server ujian lokal Ruang CAT Kanreg II.', 'sort_order' => 2],
         ] as $itemData) {
             EventLocationItem::updateOrCreate(
                 ['event_location_id' => $itemData['event_location_id'], 'item_code' => $itemData['item_code']],
                 [
                     'item_name' => $itemData['item_name'],
+                    'quantity' => $itemData['quantity'],
                     'unit' => $itemData['unit'],
+                    'description' => $itemData['description'],
                     'sort_order' => $itemData['sort_order'],
                 ],
             );
@@ -196,16 +289,16 @@ class ManualTestSeeder extends Seeder
             'is_active' => true,
         ]);
 
-        FieldMember::create([
+        $memberJkt1 = FieldMember::create([
             'event_location_id' => $jkt1->id,
-            'created_by_user_id' => $koordinator2->id,
+            'created_by_user_id' => $koordinator3->id,
             'name' => 'Hendrik Saputra',
             'phone' => '081234560006',
             'position_label' => 'Teknisi Biometrik',
             'is_active' => true,
         ]);
 
-        // 4. Daily Attendances (with real sample JPG photos + GPS)
+        // 4. Daily Attendances (with real sample JPG photos, without GPS)
         $attendanceService = app(AttendanceService::class);
         $today = '2026-12-13';
 
@@ -216,9 +309,6 @@ class ManualTestSeeder extends Seeder
             'status' => AttendanceStatus::Present->value,
             'notes' => 'Hadir tepat waktu membuka ruang CAT utama.',
             'photo' => $this->uploadedFile($samples['photo_absensi'], 'absensi-koordinator-pku1.jpg', 'image/jpeg'),
-            'latitude' => '0.50706770',
-            'longitude' => '101.44777930',
-            'accuracy_m' => 11.4,
         ]);
         $attendanceService->record($pengawas1, [
             'event_location_id' => $pku1->id,
@@ -227,9 +317,6 @@ class ManualTestSeeder extends Seeder
             'status' => AttendanceStatus::Present->value,
             'notes' => 'Pengawasan penyegelan server CAT.',
             'photo' => $this->uploadedFile($samples['photo_lokasi'], 'absensi-pengawas-pku1.jpg', 'image/jpeg'),
-            'latitude' => '0.50712000',
-            'longitude' => '101.44781000',
-            'accuracy_m' => 9.8,
         ]);
         $attendanceService->record($koordinator1, [
             'event_location_id' => $pku1->id,
@@ -239,9 +326,6 @@ class ManualTestSeeder extends Seeder
             'status' => AttendanceStatus::Present->value,
             'notes' => 'Siap bertugas di ruang server.',
             'photo' => $this->uploadedFile($samples['photo_perangkat'], 'absensi-budi-pku1.jpg', 'image/jpeg'),
-            'latitude' => '0.50705000',
-            'longitude' => '101.44775000',
-            'accuracy_m' => 12.0,
         ]);
         $attendanceService->record($koordinator1, [
             'event_location_id' => $pku1->id,
@@ -251,9 +335,6 @@ class ManualTestSeeder extends Seeder
             'status' => AttendanceStatus::Permission->value,
             'notes' => 'Izin terlambat 30 menit karena urusan keluarga.',
             'photo' => $this->uploadedFile($samples['photo_absensi'], 'absensi-siti-pku1.jpg', 'image/jpeg'),
-            'latitude' => '0.50708000',
-            'longitude' => '101.44779000',
-            'accuracy_m' => 15.2,
         ]);
 
         $attendanceService->record($koordinator2, [
@@ -263,9 +344,14 @@ class ManualTestSeeder extends Seeder
             'status' => AttendanceStatus::Present->value,
             'notes' => 'Pengecekan tenda tunggu Kampus B.',
             'photo' => $this->uploadedFile($samples['photo_absensi'], 'absensi-koordinator2-pku2.jpg', 'image/jpeg'),
-            'latitude' => '0.46489120',
-            'longitude' => '101.38495010',
-            'accuracy_m' => 14.5,
+        ]);
+        $attendanceService->record($pengawas2, [
+            'event_location_id' => $pku2->id,
+            'attendance_date' => $today,
+            'subject_type' => AttendanceSubjectType::User->value,
+            'status' => AttendanceStatus::Present->value,
+            'notes' => 'Pengawasan kesiapan Kampus B.',
+            'photo' => $this->uploadedFile($samples['photo_lokasi'], 'absensi-pengawas2-pku2.jpg', 'image/jpeg'),
         ]);
         $attendanceService->record($koordinator2, [
             'event_location_id' => $pku2->id,
@@ -274,30 +360,29 @@ class ManualTestSeeder extends Seeder
             'field_member_id' => $memberPku2A->id,
             'status' => AttendanceStatus::Present->value,
             'photo' => $this->uploadedFile($samples['photo_lokasi'], 'absensi-rina-pku2.jpg', 'image/jpeg'),
-            'latitude' => '0.46490500',
-            'longitude' => '101.38496500',
-            'accuracy_m' => 10.2,
         ]);
 
-        $attendanceService->record($koordinator2, [
+        $attendanceService->record($koordinator3, [
             'event_location_id' => $jkt1->id,
             'attendance_date' => '2026-12-15',
             'subject_type' => AttendanceSubjectType::User->value,
             'status' => AttendanceStatus::Present->value,
-            'photo' => $this->uploadedFile($samples['photo_absensi'], 'absensi-koordinator2-jkt1.jpg', 'image/jpeg'),
-            'latitude' => '-6.31894210',
-            'longitude' => '106.87421580',
-            'accuracy_m' => 8.5,
+            'photo' => $this->uploadedFile($samples['photo_absensi'], 'absensi-koordinator3-jkt1.jpg', 'image/jpeg'),
         ]);
-        $attendanceService->record($pengawas2, [
+        $attendanceService->record($pengawas3, [
             'event_location_id' => $jkt1->id,
             'attendance_date' => '2026-12-15',
             'subject_type' => AttendanceSubjectType::User->value,
             'status' => AttendanceStatus::Present->value,
-            'photo' => $this->uploadedFile($samples['photo_lokasi'], 'absensi-pengawas2-jkt1.jpg', 'image/jpeg'),
-            'latitude' => '-6.31896000',
-            'longitude' => '106.87424000',
-            'accuracy_m' => 9.1,
+            'photo' => $this->uploadedFile($samples['photo_lokasi'], 'absensi-pengawas3-jkt1.jpg', 'image/jpeg'),
+        ]);
+        $attendanceService->record($koordinator3, [
+            'event_location_id' => $jkt1->id,
+            'attendance_date' => '2026-12-15',
+            'subject_type' => AttendanceSubjectType::FieldMember->value,
+            'field_member_id' => $memberJkt1->id,
+            'status' => AttendanceStatus::Present->value,
+            'photo' => $this->uploadedFile($samples['photo_perangkat'], 'absensi-hendrik-jkt1.jpg', 'image/jpeg'),
         ]);
 
         // 5. Activities across all lifecycle states + multi-round revision audit trail
@@ -334,24 +419,21 @@ class ManualTestSeeder extends Seeder
         $pku1Activity = $reviewService->requestRevision(
             $pengawas1,
             $pku1Activity,
-            'Revisi Putaran 2: Berita Acara sudah jelas, namun koordinat GPS Papan Informasi perlu direkam ulang di titik pemasangan.',
+            'Revisi Putaran 2: Berita Acara sudah jelas, namun foto Papan Informasi perlu ditambah sudut pandang dari pintu masuk utama.',
         );
 
         $lastItem = $pku1->items()->orderByDesc('sort_order')->firstOrFail();
         $docService->saveItemDocumentation($koordinator1, $pku1Activity->fresh(), $lastItem, [
-            'status_label' => 'Baik & Terpasang (Terkalibrasi)',
-            'notes' => 'Koordinat GPS diperbarui tepat di depan papan informasi gedung utama.',
+            'status_label' => 'Baik & Terpasang (Lengkap)',
+            'notes' => 'Foto sudut pintu masuk utama ditambahkan untuk papan informasi gedung utama.',
             'photos' => [$this->uploadedFile($samples['photo_lokasi'], 'papan-info-revisi.jpg', 'image/jpeg')],
             'videos' => [$this->uploadedFile($samples['video'], 'papan-info-revisi.mp4', 'video/mp4')],
-            'latitude' => '0.50709100',
-            'longitude' => '101.44780200',
-            'accuracy_m' => 7.5,
         ]);
         $pku1Activity = $docService->submitActivity($koordinator1, $pku1Activity->fresh());
         $reviewService->approveActivity(
             $pengawas1,
             $pku1Activity,
-            'ACC Final: Seluruh foto, video bukti, GPS, dan Berita Acara PDF telah sesuai standar Inspektorat.',
+            'ACC Final: Seluruh foto, video bukti, dan Berita Acara PDF telah sesuai standar Inspektorat.',
         );
 
         // 5B. PKU-02: Mixed statuses (Submitted, NeedsRevision, Draft -> Map Status = IN_PROGRESS / BIRU)
@@ -383,7 +465,7 @@ class ManualTestSeeder extends Seeder
         $this->documentAllItems($docService, $koordinator2, $pku2NeedsRevision->fresh(), $pku2, $samples);
         $pku2NeedsRevision = $docService->submitActivity($koordinator2, $pku2NeedsRevision->fresh());
         $reviewService->requestRevision(
-            $pengawas1,
+            $pengawas2,
             $pku2NeedsRevision,
             'Foto genset masih kurang terang dan suara uji beban di video belum terdengar jelas. Mohon perbaiki lalu ajukan ulang.',
         );
@@ -398,42 +480,43 @@ class ManualTestSeeder extends Seeder
         $docService->saveItemDocumentation($koordinator2, $pku2Draft->fresh(), $pku2FirstItem, [
             'status_label' => 'Dalam Penataan',
             'notes' => 'Tenda sudah terpasang, menunggu dokumentasi item kedua dan unggah Berita Acara.',
-            'photos' => [$this->uploadedFile($samples['photo_lokasi'], 'draft-tenda.jpg', 'image/jpeg')],
+            'photos' => [
+                $this->uploadedFile($samples['photo_lokasi'], 'draft-tenda-1.jpg', 'image/jpeg'),
+                $this->uploadedFile($samples['photo_perangkat'], 'draft-tenda-2.jpg', 'image/jpeg'),
+                $this->uploadedFile($samples['photo_absensi'], 'draft-tenda-3.jpg', 'image/jpeg'),
+            ],
             'videos' => [$this->uploadedFile($samples['video'], 'draft-tenda.mp4', 'video/mp4')],
-            'latitude' => '0.46489120',
-            'longitude' => '101.38495010',
-            'accuracy_m' => 10.0,
         ]);
 
         // 5C. JKT-01 (Event 2): 1 Approved + 1 Submitted (Map Status = IN_PROGRESS / BIRU)
-        $jktApproved = $docService->createActivity($koordinator2, [
+        $jktApproved = $docService->createActivity($koordinator3, [
             'event_location_id' => $jkt1->id,
             'title' => 'Kalibrasi Perangkat Biometrik & Jaringan',
             'description' => 'Uji koneksi server pusat dan pembacaan wajah peserta.',
             'activity_date' => '2026-12-15',
         ]);
         $docService->uploadBeritaAcaraPdf(
-            $koordinator2,
+            $koordinator3,
             $jktApproved->fresh(),
             $this->uploadedFile($samples['pdf'], 'berita-acara-jkt1-kalibrasi.pdf', 'application/pdf'),
         );
-        $this->documentAllItems($docService, $koordinator2, $jktApproved->fresh(), $jkt1, $samples);
-        $jktApproved = $docService->submitActivity($koordinator2, $jktApproved->fresh());
-        $reviewService->approveActivity($pengawas2, $jktApproved, 'ACC: Perangkat biometrik dan redundansi jaringan berfungsi optimal.');
+        $this->documentAllItems($docService, $koordinator3, $jktApproved->fresh(), $jkt1, $samples);
+        $jktApproved = $docService->submitActivity($koordinator3, $jktApproved->fresh());
+        $reviewService->approveActivity($pengawas3, $jktApproved, 'ACC: Perangkat biometrik dan redundansi jaringan berfungsi optimal.');
 
-        $jktSubmitted = $docService->createActivity($koordinator2, [
+        $jktSubmitted = $docService->createActivity($koordinator3, [
             'event_location_id' => $jkt1->id,
             'title' => 'Monitoring Pelaksanaan Sesi I Jakarta',
-            'description' => 'Siap diuji ACC/Revisi oleh Pengawas 2 (pengawas2@event.test).',
+            'description' => 'Siap diuji ACC/Revisi oleh Pengawas 3 (pengawas3@event.test).',
             'activity_date' => '2026-12-15',
         ]);
         $docService->uploadBeritaAcaraPdf(
-            $koordinator2,
+            $koordinator3,
             $jktSubmitted->fresh(),
             $this->uploadedFile($samples['pdf'], 'berita-acara-jkt1-sesi1.pdf', 'application/pdf'),
         );
-        $this->documentAllItems($docService, $koordinator2, $jktSubmitted->fresh(), $jkt1, $samples);
-        $docService->submitActivity($koordinator2, $jktSubmitted->fresh());
+        $this->documentAllItems($docService, $koordinator3, $jktSubmitted->fresh(), $jkt1, $samples);
+        $docService->submitActivity($koordinator3, $jktSubmitted->fresh());
 
         // Note: SBY-01 intentionally has NO attendances & NO activities -> Map Status = EMPTY (MERAH)
 
@@ -516,14 +599,13 @@ class ManualTestSeeder extends Seeder
                 'status_label' => 'Baik & Siap Operasional',
                 'notes' => "Dokumentasi lengkap untuk {$item->item_name}.",
                 'photos' => [
-                    $this->uploadedFile($samplePhoto, "item-{$item->item_code}.jpg", 'image/jpeg'),
+                    $this->uploadedFile($samplePhoto, "item-{$item->item_code}-1.jpg", 'image/jpeg'),
+                    $this->uploadedFile($samples['photo_perangkat'], "item-{$item->item_code}-2.jpg", 'image/jpeg'),
+                    $this->uploadedFile($samples['photo_absensi'], "item-{$item->item_code}-3.jpg", 'image/jpeg'),
                 ],
                 'videos' => [
                     $this->uploadedFile($samples['video'], "item-{$item->item_code}.mp4", 'video/mp4'),
                 ],
-                'latitude' => (string) $location->latitude,
-                'longitude' => (string) $location->longitude,
-                'accuracy_m' => 9.5,
             ]);
         }
     }
@@ -575,5 +657,20 @@ class ManualTestSeeder extends Seeder
                 File::deleteDirectory($dir);
             }
         }
+    }
+
+    protected function cleanPreviousDatabaseRecords(): void
+    {
+        MonitoringDownloadLog::query()->delete();
+        ArchiveExportJob::query()->delete();
+        ActivityReviewLog::query()->delete();
+        ItemDocumentationMedia::query()->delete();
+        Activity::query()->delete();
+        Attendance::query()->delete();
+        FieldMember::query()->delete();
+        EventLocationItem::query()->delete();
+        EventLocationAssignment::query()->delete();
+        EventLocation::query()->delete();
+        Event::query()->delete();
     }
 }

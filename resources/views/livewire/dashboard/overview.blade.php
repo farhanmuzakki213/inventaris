@@ -26,55 +26,15 @@ new class extends Component {
 }; ?>
 
 <div class="space-y-6">
-    <!-- Header & Aksi Cepat Sesuai Peran -->
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-            <div class="flex flex-wrap items-center gap-2">
-                <flux:heading size="xl">Dashboard {{ $roleLabel }}</flux:heading>
-                <flux:badge size="sm" color="zinc">{{ $roleName }}</flux:badge>
-            </div>
-            <flux:subheading class="mt-1">
-                Halo, {{ auth()->user()->name }}. {{ $summaryText }}
-            </flux:subheading>
-        </div>
-
+    <!-- Header Dashboard -->
+    <div>
         <div class="flex flex-wrap items-center gap-2">
-            @can('events.manage')
-                <flux:button variant="primary" size="sm" icon="calendar-days" :href="route('admin.events.index')" wire:navigate>
-                    Manajemen Event
-                </flux:button>
-            @endcan
-            @can('users.manage')
-                <flux:button variant="filled" size="sm" icon="users" :href="route('admin.users.index')" wire:navigate>
-                    Pengguna &amp; Role
-                </flux:button>
-            @endcan
-            @can('field-members.manage')
-                <flux:button variant="filled" size="sm" icon="user-group" :href="route('field-members.index')" wire:navigate>
-                    Anggota Lapangan
-                </flux:button>
-            @endcan
-            @can('attendances.view')
-                <flux:button variant="filled" size="sm" icon="camera" :href="route('attendances.index')" wire:navigate>
-                    Absensi Harian
-                </flux:button>
-            @endcan
-            @can('activities.view')
-                <flux:button :variant="auth()->user()->can('monitoring.view') ? 'filled' : 'primary'" size="sm" icon="clipboard-document-check" :href="route('activities.index')" wire:navigate>
-                    Kegiatan &amp; Dokumentasi
-                </flux:button>
-            @endcan
-            @can('activities.review')
-                <flux:button variant="primary" size="sm" icon="document-check" :href="route('reviews.index')" wire:navigate>
-                    Pemeriksaan Pengawas
-                </flux:button>
-            @endcan
-            @can('monitoring.view')
-                <flux:button variant="primary" size="sm" icon="chart-bar" :href="route('monitoring.index')" wire:navigate>
-                    Monitoring &amp; Unduhan
-                </flux:button>
-            @endcan
+            <flux:heading size="xl">Dashboard {{ $roleLabel }}</flux:heading>
+            <flux:badge size="sm" color="zinc">{{ $roleName }}</flux:badge>
         </div>
+        <flux:subheading class="mt-1">
+            Halo, {{ auth()->user()->name }}. {{ $summaryText }}
+        </flux:subheading>
     </div>
 
     <!-- Filter Event untuk Role Monitoring & Admin -->

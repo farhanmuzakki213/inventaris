@@ -251,14 +251,28 @@ new #[Layout('components.layouts.app')] class extends Component {
             />
         </div>
 
-        <div class="w-full sm:w-64">
-            <flux:select wire:model.live="locationFilter">
-                <option value="">Semua Titik Lokasi Tugas</option>
-                @foreach ($locations as $location)
-                    <option value="{{ $location->id }}">{{ $location->location_code }} — {{ $location->location_name }}</option>
-                @endforeach
-            </flux:select>
-        </div>
+        @if (auth()->user()?->hasAnyRole(['koordinator', 'pengawas']))
+            @php
+                $assignedLoc = $locations->first();
+            @endphp
+            <div class="flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs dark:border-zinc-700 dark:bg-zinc-800/50">
+                <span class="text-zinc-500 dark:text-zinc-400">Lokasi:</span>
+                @if ($assignedLoc)
+                    <flux:badge size="sm" color="zinc">{{ $assignedLoc->location_code }} &mdash; {{ $assignedLoc->location_name }}</flux:badge>
+                @else
+                    <flux:badge size="sm" color="amber">Belum Ditugaskan</flux:badge>
+                @endif
+            </div>
+        @else
+            <div class="w-full sm:w-64">
+                <flux:select wire:model.live="locationFilter">
+                    <option value="">Semua Titik Lokasi Tugas</option>
+                    @foreach ($locations as $location)
+                        <option value="{{ $location->id }}">{{ $location->location_code }} — {{ $location->location_name }}</option>
+                    @endforeach
+                </flux:select>
+            </div>
+        @endif
 
         <div class="w-full sm:w-44">
             <flux:select wire:model.live="statusFilter">

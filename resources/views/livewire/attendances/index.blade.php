@@ -29,14 +29,6 @@ new #[Layout('components.layouts.app')] class extends Component {
 
     public mixed $photo = null;
 
-    public string $capturedLatitude = '';
-
-    public string $capturedLongitude = '';
-
-    public string $locationAccuracyM = '';
-
-    public string $capturedAt = '';
-
     public string $filterLocationId = '';
 
     public string $filterDate = '';
@@ -122,15 +114,9 @@ new #[Layout('components.layouts.app')] class extends Component {
             'status' => ['required', Rule::in(array_column(AttendanceStatus::cases(), 'value'))],
             'notes' => ['nullable', 'string', 'max:1000'],
             'photo' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
-            'capturedLatitude' => ['required', 'numeric', 'between:-90,90'],
-            'capturedLongitude' => ['required', 'numeric', 'between:-180,180'],
-            'locationAccuracyM' => ['nullable', 'numeric', 'min:0'],
-            'capturedAt' => ['nullable', 'date'],
         ], [
             'event_location_id.in' => 'Titik lokasi tidak termasuk penugasan Anda.',
             'photo.required' => 'Foto bukti absensi wajib dilampirkan.',
-            'capturedLatitude.required' => 'Koordinat GPS wajib dikunci sebelum menyimpan absensi.',
-            'capturedLongitude.required' => 'Koordinat GPS wajib dikunci sebelum menyimpan absensi.',
         ]);
 
         $subjectType = AttendanceSubjectType::User;
@@ -149,10 +135,6 @@ new #[Layout('components.layouts.app')] class extends Component {
             'status' => $validated['status'],
             'notes' => $validated['notes'] ?? null,
             'photo' => $this->photo,
-            'latitude' => $validated['capturedLatitude'],
-            'longitude' => $validated['capturedLongitude'],
-            'accuracy_m' => $validated['locationAccuracyM'] ?? null,
-            'captured_at' => $validated['capturedAt'] ?: now()->toIso8601String(),
         ]);
 
         $this->photo = null;
@@ -160,8 +142,7 @@ new #[Layout('components.layouts.app')] class extends Component {
         $this->subjectSelection = 'self';
         $this->resetValidation();
 
-        session()->flash('status', 'Absensi harian beserta bukti foto dan GPS berhasil disimpan.');
-        $this->dispatch('gps-refresh-requested');
+        session()->flash('status', 'Absensi harian beserta bukti foto berhasil disimpan.');
     }
 
     public function openLightbox(string $url, string $caption): void
@@ -256,7 +237,7 @@ new #[Layout('components.layouts.app')] class extends Component {
     <div>
         <flux:heading size="xl">Absensi Harian</flux:heading>
         <flux:subheading>
-            Pencatatan kehadiran harian per orang wajib melampirkan 1 foto bukti dan koordinat GPS perangkat.
+            Pencatatan kehadiran harian per orang wajib melampirkan 1 foto bukti kehadiran.
         </flux:subheading>
     </div>
 
@@ -345,7 +326,6 @@ new #[Layout('components.layouts.app')] class extends Component {
                         </div>
 
                         <div class="space-y-3">
-                            <x-gps-capture-box title="Koordinat GPS Absensi" />
                             <flux:input wire:model="notes" label="Catatan (Opsional)" placeholder="Keterangan tambahan kehadiran" />
                         </div>
                     </div>
@@ -375,12 +355,26 @@ new #[Layout('components.layouts.app')] class extends Component {
                 placeholder="Cari nama petugas / anggota..."
             />
 
-            <flux:select wire:model.live="filterLocationId">
-                <option value="">Semua Titik Lokasi Terakses</option>
-                @foreach ($accessibleLocations as $location)
-                    <option value="{{ $location->id }}">{{ $location->location_code }} — {{ $location->location_name }}</option>
-                @endforeach
-            </flux:select>
+            @if (auth()->user()?->hasAnyRole(['koordinator', 'pengawas']))
+                @php
+                    $assignedLoc = $accessibleLocations->first();
+                @endphp
+                <div class="flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs dark:border-zinc-700 dark:bg-zinc-800/50">
+                    <span class="text-zinc-500 dark:text-zinc-400">Lokasi:</span>
+                    @if ($assignedLoc)
+                        <flux:badge size="sm" color="zinc">{{ $assignedLoc->location_code }} &mdash; {{ $assignedLoc->location_name }}</flux:badge>
+                    @else
+                        <flux:badge size="sm" color="amber">Belum Ditugaskan</flux:badge>
+                    @endif
+                </div>
+            @else
+                <flux:select wire:model.live="filterLocationId">
+                    <option value="">Semua Titik Lokasi Terakses</option>
+                    @foreach ($accessibleLocations as $location)
+                        <option value="{{ $location->id }}">{{ $location->location_code }} — {{ $location->location_name }}</option>
+                    @endforeach
+                </flux:select>
+            @endif
 
             <flux:input wire:model.live="filterDate" type="date" />
 
@@ -400,7 +394,6 @@ new #[Layout('components.layouts.app')] class extends Component {
                         <th class="px-3 py-2.5">Nama &amp; Peran</th>
                         <th class="px-3 py-2.5">Status</th>
                         <th class="px-3 py-2.5">Foto</th>
-                        <th class="px-3 py-2.5">GPS</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-zinc-200 dark:divide-zinc-800">
@@ -417,7 +410,7 @@ new #[Layout('components.layouts.app')] class extends Component {
                         <tr wire:key="att-{{ $attendance->id }}" class="hover:bg-zinc-50/70 dark:hover:bg-zinc-800/40">
                             <td class="px-3 py-2.5 text-xs">
                                 <div class="font-medium text-zinc-900 dark:text-zinc-100">{{ $attendance->attendance_date?->format('d M Y') }}</div>
-                                <div class="text-zinc-500">{{ $attendance->captured_at?->timezone('Asia/Jakarta')->format('H:i') }} WIB</div>
+                                <div class="text-zinc-500">{{ ($attendance->captured_at ?? $attendance->created_at)?->timezone('Asia/Jakarta')->format('H:i') }} WIB</div>
                             </td>
                             <td class="px-3 py-2.5 text-xs">
                                 <div class="font-mono font-semibold">{{ $attendance->eventLocation?->location_code }}</div>
@@ -444,31 +437,10 @@ new #[Layout('components.layouts.app')] class extends Component {
                                     <img src="{{ $photoUrl }}" alt="Foto absensi {{ $subjectName }}" class="h-12 w-12 object-cover" />
                                 </button>
                             </td>
-                            <td class="px-3 py-2.5 font-mono text-[11px] text-zinc-600 dark:text-zinc-300">
-                                <div>{{ $attendance->latitude }}, {{ $attendance->longitude }}</div>
-                                <div class="mt-0.5 flex gap-2">
-                                    <a
-                                        href="https://www.google.com/maps?q={{ $attendance->latitude }},{{ $attendance->longitude }}"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        class="text-blue-600 underline dark:text-blue-400"
-                                    >
-                                        Maps
-                                    </a>
-                                    <a
-                                        href="https://www.openstreetmap.org/?mlat={{ $attendance->latitude }}&mlon={{ $attendance->longitude }}#map=17/{{ $attendance->latitude }}/{{ $attendance->longitude }}"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        class="text-zinc-600 underline dark:text-zinc-400"
-                                    >
-                                        OSM
-                                    </a>
-                                </div>
-                            </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6" class="px-4 py-8 text-center text-zinc-500 dark:text-zinc-400">
+                            <td colspan="5" class="px-4 py-8 text-center text-zinc-500 dark:text-zinc-400">
                                 Belum ada catatan absensi harian yang sesuai filter.
                             </td>
                         </tr>

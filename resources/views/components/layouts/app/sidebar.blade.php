@@ -7,8 +7,12 @@
         <flux:sidebar sticky stashable class="border-r border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900">
             <flux:sidebar.toggle class="lg:hidden" icon="x-mark" />
 
-            <a href="{{ route('dashboard') }}" class="mr-5 flex items-center space-x-2" wire:navigate>
-                <x-app-logo class="size-8" href="#"></x-app-logo>
+            <a href="{{ route('dashboard') }}" class="flex w-full items-center justify-center py-2" wire:navigate>
+                <img
+                    src="{{ asset('logo/logo-milenia.png') }}"
+                    alt="Logo Milenia Sarana Solusi"
+                    class="h-25 w-auto object-contain"
+                />
             </a>
 
             <flux:navlist variant="outline">
@@ -147,13 +151,25 @@
             </flux:dropdown>
         </flux:sidebar>
 
-        <!-- Mobile User Menu -->
-        <flux:header class="lg:hidden">
+        <!-- Global Header -->
+        <flux:header class="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900">
             <flux:sidebar.toggle class="lg:hidden" icon="bars-2" inset="left" />
+
+            <div class="ml-2 flex items-center gap-3 lg:ml-0">
+                <img
+                    src="{{ asset('logo/logo BKN.png') }}"
+                    class="h-9 w-auto object-contain sm:h-10"
+                />
+                <img
+                    src="{{ asset('logo/Logo TTI.png') }}"
+                    alt="Logo Partner TTI"
+                    class="h-9 w-auto object-contain sm:h-10"
+                />
+            </div>
 
             <flux:spacer />
 
-            <flux:dropdown position="top" align="end">
+            <flux:dropdown position="top" align="end" class="lg:hidden">
                 <flux:profile
                     :initials="auth()->user()->initials()"
                     icon-trailing="chevron-down"

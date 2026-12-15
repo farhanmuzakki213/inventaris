@@ -22,40 +22,6 @@ use Symfony\Component\HttpFoundation\RedirectResponse;
 
 class MonitoringDownloadController extends Controller
 {
-    public function beritaAcara(Request $request, Activity $activity): BinaryFileResponse
-    {
-        $user = $request->user();
-        abort_unless($user?->can('monitoring.download'), 403);
-        abort_unless($user->hasAccessToEventLocation($activity->event_location_id), 403);
-
-        $disk = Storage::disk('public');
-        abort_unless(
-            is_string($activity->berita_acara_pdf_path)
-            && $activity->berita_acara_pdf_path !== ''
-            && $disk->exists($activity->berita_acara_pdf_path),
-            404,
-        );
-
-        $activity->loadMissing('eventLocation');
-        $locationSlug = Str::slug($activity->eventLocation?->location_code ?: 'lokasi');
-        $filename = "berita-acara-{$locationSlug}-{$activity->id}.pdf";
-
-        $this->recordDownloadLog(
-            $request,
-            'berita_acara_pdf',
-            $filename,
-            $activity->eventLocation?->event_id,
-            $activity->event_location_id,
-            $activity->id,
-        );
-
-        return response()->download(
-            $disk->path($activity->berita_acara_pdf_path),
-            $filename,
-            ['Content-Type' => 'application/pdf'],
-        );
-    }
-
     public function media(Request $request, ItemDocumentationMedia $media): BinaryFileResponse
     {
         $media->loadMissing('documentation.activity.eventLocation', 'documentation.item');
@@ -126,14 +92,16 @@ class MonitoringDownloadController extends Controller
         MonitoringService $monitoringService,
     ): BinaryFileResponse|RedirectResponse {
         $user = $request->user();
-        abort_unless($user?->can('monitoring.download'), 403);
+        abort_unless($user?->canAny(['monitoring.download', 'activities.download-zip']), 403);
         abort_unless($user->hasAccessToEventLocation($activity->event_location_id), 403);
 
         try {
             $archive = $monitoringService->createActivityZipArchive($user, $activity);
         } catch (ValidationException $exception) {
+            $fallbackRoute = $user->can('monitoring.view') ? 'monitoring.index' : 'activities.index';
+
             return redirect()
-                ->route('monitoring.index')
+                ->route($fallbackRoute)
                 ->withErrors($exception->errors());
         }
 
@@ -158,14 +126,16 @@ class MonitoringDownloadController extends Controller
         ArchiveExportService $archiveExportService,
     ): BinaryFileResponse|RedirectResponse {
         $user = $request->user();
-        abort_unless($user?->can('monitoring.download'), 403);
+        abort_unless($user?->canAny(['monitoring.download', 'activities.download-zip']), 403);
         abort_unless($user->hasAccessToEventLocation($location), 403);
 
         try {
             $jobRecord = $archiveExportService->requestLocationArchive($user, $location, queued: false);
         } catch (ValidationException $exception) {
+            $fallbackRoute = $user->can('monitoring.view') ? 'monitoring.index' : 'activities.index';
+
             return redirect()
-                ->route('monitoring.index')
+                ->route($fallbackRoute)
                 ->withErrors($exception->errors());
         }
 

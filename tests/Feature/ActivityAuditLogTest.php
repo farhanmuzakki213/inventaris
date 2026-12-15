@@ -206,16 +206,15 @@ class ActivityAuditLogTest extends TestCase
 
         $this->actingAs($inspektorat);
 
-        $this->get(route('monitoring.download.berita-acara', $activity))->assertOk();
         $this->get(route('monitoring.download.media', $media))->assertOk();
         $this->get(route('monitoring.download.attendance-photo', $attendance))->assertOk();
         $zipResp = $this->get(route('monitoring.download.activity-zip', $activity));
         $zipResp->assertOk();
         @unlink($zipResp->baseResponse->getFile()->getPathname());
 
-        $this->assertDatabaseCount('monitoring_download_logs', 4);
+        $this->assertDatabaseCount('monitoring_download_logs', 3);
         $this->assertSame(
-            ['berita_acara_pdf', 'item_media', 'attendance_photo', 'activity_zip'],
+            ['item_media', 'attendance_photo', 'activity_zip'],
             MonitoringDownloadLog::orderBy('id')->pluck('download_type')->all(),
         );
 
@@ -225,7 +224,7 @@ class ActivityAuditLogTest extends TestCase
                 ->get(route('monitoring.index', ['tab' => 'downloads']))
                 ->assertOk()
                 ->assertDontSee('Riwayat Unduhan Bukti Terbaru')
-                ->assertDontSee("berita-acara-pku-01-{$activity->id}.pdf");
+                ->assertDontSee("kegiatan-pku-01-{$activity->id}.zip");
         }
 
         // Administrator sees full download history on the downloads tab
@@ -233,7 +232,6 @@ class ActivityAuditLogTest extends TestCase
             ->get(route('monitoring.index', ['tab' => 'downloads']))
             ->assertOk()
             ->assertSee('Riwayat Unduhan Bukti Terbaru')
-            ->assertSee("berita-acara-pku-01-{$activity->id}.pdf")
             ->assertSee("kegiatan-pku-01-{$activity->id}.zip");
     }
 }

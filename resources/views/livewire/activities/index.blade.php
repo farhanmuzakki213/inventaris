@@ -4,6 +4,7 @@ use App\Enums\ActivityStatus;
 use App\Enums\AssignmentRole;
 use App\Models\Activity;
 use App\Services\ActivityDocumentationService;
+use App\Services\ArchiveExportService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
@@ -97,7 +98,7 @@ new #[Layout('components.layouts.app')] class extends Component {
         $this->redirectRoute('activities.show', ['activity' => $activity->id], navigate: true);
     }
 
-    public function with(ActivityDocumentationService $service): array
+    public function with(ActivityDocumentationService $service, ArchiveExportService $archiveExportService): array
     {
         $user = Auth::user();
         $accessibleLocations = $user->accessibleEventLocations()
@@ -134,11 +135,20 @@ new #[Layout('components.layouts.app')] class extends Component {
             ? $user->accessibleEventLocations(AssignmentRole::Coordinator)->with('event')->orderBy('location_code')->get()
             : collect();
 
+        $isFieldRole = $user->hasAnyRole(['pengawas', 'koordinator']);
+        $assignedLocationForZip = $isFieldRole && $user->can('activities.download-zip')
+            ? $accessibleLocations->first()
+            : null;
+        $canDownloadLocationZip = $assignedLocationForZip !== null
+            && $archiveExportService->locationHasDownloadableFiles($assignedLocationForZip);
+
         return [
             'accessibleLocations' => $accessibleLocations,
             'coordinatorLocations' => $coordinatorLocations,
             'activities' => $activities,
             'completenessMap' => $completenessMap,
+            'assignedLocationForZip' => $assignedLocationForZip,
+            'canDownloadLocationZip' => $canDownloadLocationZip,
             'statuses' => ActivityStatus::cases(),
         ];
     }
@@ -149,7 +159,7 @@ new #[Layout('components.layouts.app')] class extends Component {
         <div>
             <flux:heading size="xl">Kegiatan &amp; Dokumentasi Item</flux:heading>
             <flux:subheading>
-                Kelola kegiatan per titik lokasi, lengkapi dokumentasi seluruh item (min. 1 foto + 1 video + GPS) dan Berita Acara PDF.
+                Kelola kegiatan per titik lokasi, lengkapi dokumentasi seluruh item (min. 3 foto + 1 video) dan Berita Acara PDF.
             </flux:subheading>
         </div>
 
@@ -159,6 +169,17 @@ new #[Layout('components.layouts.app')] class extends Component {
                     Kembali ke Monitoring
                 </flux:button>
             @endcan
+
+            @if ($canDownloadLocationZip)
+                <flux:button
+                    size="sm"
+                    variant="filled"
+                    icon="archive-box-arrow-down"
+                    :href="route('monitoring.download.location-zip', $assignedLocationForZip)"
+                >
+                    Unduh ZIP Lokasi
+                </flux:button>
+            @endif
 
             @can('activities.create')
                 <flux:button variant="primary" icon="plus" wire:click="openCreateModal">
@@ -181,12 +202,26 @@ new #[Layout('components.layouts.app')] class extends Component {
             placeholder="Cari judul kegiatan..."
         />
 
-        <flux:select wire:model.live="locationFilter">
-            <option value="">Semua Titik Lokasi Terakses</option>
-            @foreach ($accessibleLocations as $location)
-                <option value="{{ $location->id }}">{{ $location->location_code }} — {{ $location->location_name }}</option>
-            @endforeach
-        </flux:select>
+        @if (auth()->user()?->hasAnyRole(['koordinator', 'pengawas']))
+            @php
+                $assignedLoc = $accessibleLocations->first();
+            @endphp
+            <div class="flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs dark:border-zinc-700 dark:bg-zinc-800/50">
+                <span class="text-zinc-500 dark:text-zinc-400">Lokasi:</span>
+                @if ($assignedLoc)
+                    <flux:badge size="sm" color="zinc">{{ $assignedLoc->location_code }} &mdash; {{ $assignedLoc->location_name }}</flux:badge>
+                @else
+                    <flux:badge size="sm" color="amber">Belum Ditugaskan</flux:badge>
+                @endif
+            </div>
+        @else
+            <flux:select wire:model.live="locationFilter">
+                <option value="">Semua Titik Lokasi Terakses</option>
+                @foreach ($accessibleLocations as $location)
+                    <option value="{{ $location->id }}">{{ $location->location_code }} — {{ $location->location_name }}</option>
+                @endforeach
+            </flux:select>
+        @endif
 
         <flux:select wire:model.live="statusFilter">
             <option value="">Semua Status</option>

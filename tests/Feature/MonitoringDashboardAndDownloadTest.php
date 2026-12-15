@@ -125,7 +125,8 @@ class MonitoringDashboardAndDownloadTest extends TestCase
         $this->get(route('activities.index', ['location' => $pku1->id]))
             ->assertOk()
             ->assertSee('Pembukaan Ujian CAT Sesi Pagi')
-            ->assertSee('Disetujui (ACC)');
+            ->assertSee('Disetujui (ACC)')
+            ->assertDontSee('Unduh ZIP Lokasi');
 
         $this->get(route('activities.index', ['location' => $pku2->id]))
             ->assertOk()
@@ -134,14 +135,12 @@ class MonitoringDashboardAndDownloadTest extends TestCase
         $this->get(route('activities.show', $activity))
             ->assertOk()
             ->assertSee('Pembukaan Ujian CAT Sesi Pagi')
-            ->assertSee('Unduh PDF')
+            ->assertDontSee('Unduh PDF')
+            ->assertSee('Buka PDF di Tab Baru')
+            ->assertSee('Pratinjau Berita Acara PDF')
             ->assertSee('Unduh ZIP Kegiatan');
 
         // Individual file downloads
-        $this->get(route('monitoring.download.berita-acara', $activity))
-            ->assertOk()
-            ->assertDownload("berita-acara-pku-01-{$activity->id}.pdf");
-
         $this->get(route('monitoring.download.media', $media))
             ->assertOk()
             ->assertDownload();
@@ -164,11 +163,77 @@ class MonitoringDashboardAndDownloadTest extends TestCase
         $zip->close();
         @unlink($zipPath);
 
-        // Unauthorized roles cannot download
+        // Koordinator can download activity ZIP & location ZIP for assigned location, but not media/attendance endpoints
         $this->actingAs($koordinator);
-        $this->get(route('monitoring.download.berita-acara', $activity))->assertForbidden();
-        $this->get(route('monitoring.download.activity-zip', $activity))->assertForbidden();
+        $this->get(route('activities.index'))
+            ->assertOk()
+            ->assertSee('Unduh ZIP Lokasi')
+            ->assertDontSee(route('monitoring.download.activity-zip', $activity));
+
+        $coordZipResponse = $this->get(route('monitoring.download.activity-zip', $activity));
+        $coordZipResponse->assertOk();
+        @unlink($coordZipResponse->baseResponse->getFile()->getPathname());
+
         $this->get(route('monitoring.download.media', $media))->assertForbidden();
         $this->get(route('monitoring.download.attendance-photo', $attendance))->assertForbidden();
+    }
+
+    public function test_supervisor_and_coordinator_can_preview_pdf_and_download_activity_and_location_zips(): void
+    {
+        Storage::fake('public');
+
+        $event = Event::where('code', 'EV-CPNS-2026')->firstOrFail();
+        $pku1 = $event->locations()->where('location_code', 'PKU-01')->firstOrFail();
+        $pku2 = $event->locations()->where('location_code', 'PKU-02')->firstOrFail();
+
+        $koordinator = User::where('email', 'koordinator@event.test')->firstOrFail();
+        $pengawas = User::where('email', 'pengawas@event.test')->firstOrFail();
+        $inspektorat = User::where('email', 'inspektorat@event.test')->firstOrFail();
+
+        $docService = app(ActivityDocumentationService::class);
+        $activity = $docService->createActivity($koordinator, [
+            'event_location_id' => $pku1->id,
+            'title' => 'Kegiatan Uji PDF dan ZIP',
+            'activity_date' => '2026-12-13',
+        ]);
+        $activity = $docService->uploadBeritaAcaraPdf(
+            $koordinator,
+            $activity,
+            UploadedFile::fake()->create('berita-acara.pdf', 300, 'application/pdf'),
+        );
+
+        $this->assertFalse(\Illuminate\Support\Facades\Route::has('monitoring.download.berita-acara'));
+
+        foreach ([$koordinator, $pengawas] as $fieldUser) {
+            $this->actingAs($fieldUser)
+                ->get(route('activities.show', $activity))
+                ->assertOk()
+                ->assertDontSee('Unduh PDF')
+                ->assertSee('Buka PDF di Tab Baru')
+                ->assertSee('Pratinjau Berita Acara PDF')
+                ->assertSee('Unduh ZIP Kegiatan');
+
+            $this->actingAs($fieldUser)
+                ->get(route('activities.index'))
+                ->assertOk()
+                ->assertSee('Unduh ZIP Lokasi')
+                ->assertDontSee(route('monitoring.download.activity-zip', $activity));
+
+            $actZipResp = $this->actingAs($fieldUser)->get(route('monitoring.download.activity-zip', $activity));
+            $actZipResp->assertOk()->assertDownload("kegiatan-pku-01-{$activity->id}.zip");
+            @unlink($actZipResp->baseResponse->getFile()->getPathname());
+
+            $locZipResp = $this->actingAs($fieldUser)->get(route('monitoring.download.location-zip', $pku1));
+            $locZipResp->assertOk();
+            @unlink($locZipResp->baseResponse->getFile()->getPathname());
+
+            $this->actingAs($fieldUser)->get(route('monitoring.download.location-zip', $pku2))->assertForbidden();
+            $this->actingAs($fieldUser)->get(route('monitoring.download.event-zip', $event))->assertForbidden();
+        }
+
+        $this->actingAs($inspektorat)
+            ->get(route('activities.index', ['location' => $pku1->id]))
+            ->assertOk()
+            ->assertDontSee('Unduh ZIP Lokasi');
     }
 }
