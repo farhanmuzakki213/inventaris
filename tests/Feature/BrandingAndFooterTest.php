@@ -25,22 +25,20 @@ class BrandingAndFooterTest extends TestCase
         foreach ($urls as $url) {
             $this->get($url)
                 ->assertOk()
-                ->assertSee('logo/logo-milenia.png', false)
-                ->assertSee('logo/logo BKN.png', false)
                 ->assertSee('logo/Logo TTI.png', false)
-                ->assertSee('Milenia Sarana Solusi')
-                ->assertSee('Copyright &copy; 2026 MILENIA SARANA SOLUSI.', false)
+                ->assertSee('logo/logo BKN.png', false)
+                ->assertSee('Teman Terbaik Indonesia')
+                ->assertSee('Copyright &copy; 2026 Teman Terbaik Indonesia.', false)
                 ->assertSee('Versi 1.0');
         }
 
         $this->actingAs($user)
             ->get(route('dashboard'))
             ->assertOk()
-            ->assertSee('logo/logo-milenia.png', false)
-            ->assertSee('logo/logo BKN.png', false)
             ->assertSee('logo/Logo TTI.png', false)
-            ->assertSee('Milenia Sarana Solusi')
-            ->assertSee('Copyright &copy; 2026 MILENIA SARANA SOLUSI.', false)
+            ->assertSee('logo/logo BKN.png', false)
+            ->assertSee('Teman Terbaik Indonesia')
+            ->assertSee('Copyright &copy; 2026 Teman Terbaik Indonesia.', false)
             ->assertSee('Versi 1.0');
     }
 }

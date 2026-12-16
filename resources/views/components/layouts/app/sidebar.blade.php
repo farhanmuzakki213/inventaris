@@ -7,12 +7,15 @@
         <flux:sidebar sticky stashable class="border-r border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900">
             <flux:sidebar.toggle class="lg:hidden" icon="x-mark" />
 
-            <a href="{{ route('dashboard') }}" class="flex w-full items-center justify-center py-2" wire:navigate>
+            <a href="{{ route('dashboard') }}" class="flex w-full flex-col items-center gap-2 py-3 text-center" wire:navigate>
                 <img
-                    src="{{ asset('logo/logo-milenia.png') }}"
-                    alt="Logo Milenia Sarana Solusi"
-                    class="h-25 w-auto object-contain"
+                    src="{{ asset('logo/Logo TTI.png') }}"
+                    alt="Logo Teman Terbaik Indonesia"
+                    class="h-14 w-auto object-contain"
                 />
+                <span class="line-clamp-2 text-xs font-semibold leading-snug text-zinc-900 dark:text-zinc-100 sm:text-sm">
+                    Teman Terbaik Indonesia
+                </span>
             </a>
 
             <flux:navlist variant="outline">
@@ -158,11 +161,6 @@
             <div class="ml-2 flex items-center gap-3 lg:ml-0">
                 <img
                     src="{{ asset('logo/logo BKN.png') }}"
-                    class="h-9 w-auto object-contain sm:h-10"
-                />
-                <img
-                    src="{{ asset('logo/Logo TTI.png') }}"
-                    alt="Logo Partner TTI"
                     class="h-9 w-auto object-contain sm:h-10"
                 />
             </div>
