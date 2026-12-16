@@ -18,7 +18,7 @@ class AuthenticationTest extends TestCase
 
         $response->assertStatus(200)
             ->assertSee('Pilih Portal Login')
-            ->assertSee('Administrator')
+            ->assertDontSee('Administrator')
             ->assertSee('Pimpinan BKN')
             ->assertSee('Inspektorat')
             ->assertSee('PPK')

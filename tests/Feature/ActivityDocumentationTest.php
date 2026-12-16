@@ -78,31 +78,33 @@ class ActivityDocumentationTest extends TestCase
         $items = $pku1->items()->get();
         $this->assertCount(3, $items);
 
-        // Reject item documentation without video or GPS
+        // Reject item documentation with fewer than 3 photos or missing video
         Volt::test('activities.show', ['activity' => $activity])
             ->call('openItemModal', $items[0]->id)
-            ->set('newPhotos', [UploadedFile::fake()->image('item0.jpg')])
-            ->set('capturedLatitude', '')
-            ->set('capturedLongitude', '')
+            ->set('photos', [UploadedFile::fake()->image('item0.jpg')])
             ->call('saveItemDocumentation')
-            ->assertHasErrors(['capturedLatitude', 'capturedLongitude']);
+            ->assertHasErrors(['photos']);
 
-        // Reject item documentation with photo + GPS but missing video
+        // Reject item documentation with 3 photos but missing video
         Volt::test('activities.show', ['activity' => $activity])
             ->call('openItemModal', $items[0]->id)
-            ->set('newPhotos', [UploadedFile::fake()->image('item0.jpg')])
-            ->set('capturedLatitude', '0.50706770')
-            ->set('capturedLongitude', '101.44777930')
+            ->set('photos', [
+                UploadedFile::fake()->image('item0-1.jpg'),
+                UploadedFile::fake()->image('item0-2.jpg'),
+                UploadedFile::fake()->image('item0-3.jpg'),
+            ])
             ->call('saveItemDocumentation')
             ->assertHasErrors(['videos']);
 
         // Document only item 1 of 3 -> submit must still be rejected
         Volt::test('activities.show', ['activity' => $activity])
             ->call('openItemModal', $items[0]->id)
-            ->set('newPhotos', [UploadedFile::fake()->image('item0.jpg')])
-            ->set('newVideos', [UploadedFile::fake()->create('item0.mp4', 1024, 'video/mp4')])
-            ->set('capturedLatitude', '0.50706770')
-            ->set('capturedLongitude', '101.44777930')
+            ->set('photos', [
+                UploadedFile::fake()->image('item0-1.jpg'),
+                UploadedFile::fake()->image('item0-2.jpg'),
+                UploadedFile::fake()->image('item0-3.jpg'),
+            ])
+            ->set('videos', [UploadedFile::fake()->create('item0.mp4', 1024, 'video/mp4')])
             ->call('saveItemDocumentation')
             ->assertHasNoErrors()
             ->call('submitForReview')
@@ -114,10 +116,12 @@ class ActivityDocumentationTest extends TestCase
         foreach ([$items[1], $items[2]] as $index => $item) {
             Volt::test('activities.show', ['activity' => $activity])
                 ->call('openItemModal', $item->id)
-                ->set('newPhotos', [UploadedFile::fake()->image("item-{$index}.jpg")])
-                ->set('newVideos', [UploadedFile::fake()->create("item-{$index}.mp4", 1024, 'video/mp4')])
-                ->set('capturedLatitude', '0.50706770')
-                ->set('capturedLongitude', '101.44777930')
+                ->set('photos', [
+                    UploadedFile::fake()->image("item-{$index}-1.jpg"),
+                    UploadedFile::fake()->image("item-{$index}-2.jpg"),
+                    UploadedFile::fake()->image("item-{$index}-3.jpg"),
+                ])
+                ->set('videos', [UploadedFile::fake()->create("item-{$index}.mp4", 1024, 'video/mp4')])
                 ->call('saveItemDocumentation')
                 ->assertHasNoErrors();
         }
@@ -131,7 +135,7 @@ class ActivityDocumentationTest extends TestCase
         $this->assertCount(3, $activity->documentations);
 
         foreach ($activity->documentations as $doc) {
-            $this->assertGreaterThanOrEqual(1, $doc->imageMedia()->count());
+            $this->assertGreaterThanOrEqual(3, $doc->imageMedia()->count());
             $this->assertGreaterThanOrEqual(1, $doc->videoMedia()->count());
             foreach ($doc->media as $media) {
                 Storage::disk('public')->assertExists($media->file_path);

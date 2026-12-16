@@ -91,10 +91,6 @@ class AttendanceWorkflowTest extends TestCase
             ->set('subjectSelection', 'self')
             ->set('status', AttendanceStatus::Present->value)
             ->set('photo', UploadedFile::fake()->image('koor.jpg', 800, 600))
-            ->set('capturedLatitude', '0.50706770')
-            ->set('capturedLongitude', '101.44777930')
-            ->set('locationAccuracyM', '12.5')
-            ->set('capturedAt', '2026-12-13T08:00:00Z')
             ->call('submit')
             ->assertHasNoErrors();
 
@@ -105,8 +101,6 @@ class AttendanceWorkflowTest extends TestCase
             ->set('subjectSelection', "member:{$member->id}")
             ->set('status', AttendanceStatus::Present->value)
             ->set('photo', UploadedFile::fake()->image('andi.png', 800, 600))
-            ->set('capturedLatitude', '0.50710000')
-            ->set('capturedLongitude', '101.44780000')
             ->call('submit')
             ->assertHasNoErrors();
 
@@ -115,16 +109,14 @@ class AttendanceWorkflowTest extends TestCase
         $this->assertSame(AttendanceSubjectType::FieldMember, $memberAtt->subject_type);
         Storage::disk('public')->assertExists($memberAtt->photo_path);
 
-        // Missing photo or GPS is rejected
+        // Missing photo is rejected
         Volt::test('attendances.index')
             ->set('event_location_id', (string) $pku1->id)
             ->set('attendance_date', '2026-12-13')
             ->set('subjectSelection', 'self')
             ->set('status', AttendanceStatus::Present->value)
-            ->set('capturedLatitude', '')
-            ->set('capturedLongitude', '')
             ->call('submit')
-            ->assertHasErrors(['photo', 'capturedLatitude', 'capturedLongitude']);
+            ->assertHasErrors(['photo']);
 
         // Supervisor records self attendance & sees coordinator + field member attendances at PKU-01
         $this->actingAs($pengawas);
@@ -139,8 +131,6 @@ class AttendanceWorkflowTest extends TestCase
             ->set('subjectSelection', 'self')
             ->set('status', AttendanceStatus::Present->value)
             ->set('photo', UploadedFile::fake()->image('pengawas.jpg', 800, 600))
-            ->set('capturedLatitude', '0.50720000')
-            ->set('capturedLongitude', '101.44790000')
             ->call('submit')
             ->assertHasNoErrors();
 

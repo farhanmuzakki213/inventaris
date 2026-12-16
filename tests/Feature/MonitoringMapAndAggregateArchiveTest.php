@@ -61,7 +61,11 @@ class MonitoringMapAndAggregateArchiveTest extends TestCase
         );
         foreach ($pku1->items()->get() as $index => $item) {
             $docService->saveItemDocumentation($koordinator, $activity->fresh(), $item, [
-                'photos' => [UploadedFile::fake()->image("p-{$index}.jpg")],
+                'photos' => [
+                    UploadedFile::fake()->image("p-{$index}-1.jpg"),
+                    UploadedFile::fake()->image("p-{$index}-2.jpg"),
+                    UploadedFile::fake()->image("p-{$index}-3.jpg"),
+                ],
                 'videos' => [UploadedFile::fake()->create("v-{$index}.mp4", 400, 'video/mp4')],
                 'latitude' => '0.50706770',
                 'longitude' => '101.44777930',
@@ -131,7 +135,11 @@ class MonitoringMapAndAggregateArchiveTest extends TestCase
         );
         foreach ($pku1->items()->get() as $index => $item) {
             $docService->saveItemDocumentation($koordinator1, $act1->fresh(), $item, [
-                'photos' => [UploadedFile::fake()->image("p1-{$index}.jpg")],
+                'photos' => [
+                    UploadedFile::fake()->image("p1-{$index}-1.jpg"),
+                    UploadedFile::fake()->image("p1-{$index}-2.jpg"),
+                    UploadedFile::fake()->image("p1-{$index}-3.jpg"),
+                ],
                 'videos' => [UploadedFile::fake()->create("v1-{$index}.mp4", 400, 'video/mp4')],
                 'latitude' => '0.50706770',
                 'longitude' => '101.44777930',
@@ -199,9 +207,18 @@ class MonitoringMapAndAggregateArchiveTest extends TestCase
             ->assertSee('ZIP Lokasi')
             ->assertSee('ZIP Event');
 
+        // 3. Koordinator can download assigned location ZIP, but not unassigned location or event ZIP
+        $this->actingAs($koordinator1);
+        $coordLocResp = $this->get(route('monitoring.download.location-zip', $pku1));
+        $coordLocResp->assertOk();
+        @unlink($coordLocResp->baseResponse->getFile()->getPathname());
+
+        $this->get(route('monitoring.download.location-zip', $pku2))->assertForbidden();
+        $this->get(route('monitoring.download.event-zip', $event))->assertForbidden();
+
         $this->actingAs($ppk);
 
-        // 3. Queued event archive job flow
+        // 4. Queued event archive job flow
         Queue::fake();
         Volt::test('monitoring.index')
             ->call('queueEventArchive', $event->id)
@@ -223,14 +240,7 @@ class MonitoringMapAndAggregateArchiveTest extends TestCase
         $jobResp->assertOk();
         @unlink($jobResp->baseResponse->getFile()->getPathname());
 
-        // 4. Koordinator can download assigned location ZIP, but not unassigned location, event ZIP, or archive job
         $this->actingAs($koordinator1);
-        $coordLocResp = $this->get(route('monitoring.download.location-zip', $pku1));
-        $coordLocResp->assertOk();
-        @unlink($coordLocResp->baseResponse->getFile()->getPathname());
-
-        $this->get(route('monitoring.download.location-zip', $pku2))->assertForbidden();
-        $this->get(route('monitoring.download.event-zip', $event))->assertForbidden();
         $this->get(route('monitoring.download.archive-job', $pendingJob))->assertForbidden();
     }
 

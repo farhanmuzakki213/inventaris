@@ -82,7 +82,11 @@ class ExecutiveViewOnlyAccessTest extends TestCase
         );
         $firstItem = $pku1->items()->firstOrFail();
         $docService->saveItemDocumentation($koordinator, $activity->fresh(), $firstItem, [
-            'photos' => [UploadedFile::fake()->image('item.jpg')],
+            'photos' => [
+                UploadedFile::fake()->image('item-1.jpg'),
+                UploadedFile::fake()->image('item-2.jpg'),
+                UploadedFile::fake()->image('item-3.jpg'),
+            ],
             'videos' => [UploadedFile::fake()->create('item.mp4', 400, 'video/mp4')],
             'latitude' => '0.50706770',
             'longitude' => '101.44777930',
@@ -138,7 +142,8 @@ class ExecutiveViewOnlyAccessTest extends TestCase
                 ->assertDontSee('Joko Nonaktif')
                 ->assertSee('Hadir')
                 ->assertSee('Belum Absen')
-                ->assertSee('Unduh PDF')
+                ->assertDontSee('Unduh PDF')
+                ->assertSee('Buka PDF di Tab Baru')
                 ->assertSee('Unduh ZIP Kegiatan')
                 ->assertDontSee('Ajukan ke Pengawas')
                 ->assertDontSee('Ganti PDF')

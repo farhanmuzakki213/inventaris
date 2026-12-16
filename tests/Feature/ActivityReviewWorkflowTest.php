@@ -185,7 +185,11 @@ class ActivityReviewWorkflowTest extends TestCase
         foreach ($location->items()->get() as $index => $item) {
             $service->saveItemDocumentation($coordinator, $activity->fresh(), $item, [
                 'status_label' => 'Lengkap',
-                'photos' => [UploadedFile::fake()->image("foto-{$index}.jpg")],
+                'photos' => [
+                    UploadedFile::fake()->image("foto-{$index}-1.jpg"),
+                    UploadedFile::fake()->image("foto-{$index}-2.jpg"),
+                    UploadedFile::fake()->image("foto-{$index}-3.jpg"),
+                ],
                 'videos' => [UploadedFile::fake()->create("video-{$index}.mp4", 512, 'video/mp4')],
                 'latitude' => '0.50706770',
                 'longitude' => '101.44777930',

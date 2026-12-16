@@ -62,7 +62,11 @@ class ActivityAuditLogTest extends TestCase
         foreach ($items as $index => $item) {
             $docService->saveItemDocumentation($koordinator, $activity->fresh(), $item, [
                 'status_label' => 'Baik',
-                'photos' => [UploadedFile::fake()->image("item-{$index}.jpg")],
+                'photos' => [
+                    UploadedFile::fake()->image("item-{$index}-1.jpg"),
+                    UploadedFile::fake()->image("item-{$index}-2.jpg"),
+                    UploadedFile::fake()->image("item-{$index}-3.jpg"),
+                ],
                 'videos' => [UploadedFile::fake()->create("item-{$index}.mp4", 512, 'video/mp4')],
                 'latitude' => '0.50706770',
                 'longitude' => '101.44777930',
@@ -96,7 +100,11 @@ class ActivityAuditLogTest extends TestCase
         // Coordinator updates item 1 and resubmits, then supervisor approves
         $docService->saveItemDocumentation($koordinator, $activity->fresh(), $items[0], [
             'status_label' => 'Diperbaiki',
-            'photos' => [UploadedFile::fake()->image('item-0-fixed.jpg')],
+            'photos' => [
+                UploadedFile::fake()->image('item-0-fixed-1.jpg'),
+                UploadedFile::fake()->image('item-0-fixed-2.jpg'),
+                UploadedFile::fake()->image('item-0-fixed-3.jpg'),
+            ],
             'videos' => [UploadedFile::fake()->create('item-0-fixed.mp4', 600, 'video/mp4')],
             'latitude' => '0.50706770',
             'longitude' => '101.44777930',
@@ -196,7 +204,11 @@ class ActivityAuditLogTest extends TestCase
         );
         foreach ($pku1->items()->get() as $index => $item) {
             $docService->saveItemDocumentation($koordinator, $activity->fresh(), $item, [
-                'photos' => [UploadedFile::fake()->image("p-{$index}.jpg")],
+                'photos' => [
+                    UploadedFile::fake()->image("p-{$index}-1.jpg"),
+                    UploadedFile::fake()->image("p-{$index}-2.jpg"),
+                    UploadedFile::fake()->image("p-{$index}-3.jpg"),
+                ],
                 'videos' => [UploadedFile::fake()->create("v-{$index}.mp4", 400, 'video/mp4')],
                 'latitude' => '0.50706770',
                 'longitude' => '101.44777930',

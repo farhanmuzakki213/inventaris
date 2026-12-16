@@ -71,7 +71,11 @@ class DashboardTest extends TestCase
         );
         foreach ($pku1->items()->get() as $index => $item) {
             $docService->saveItemDocumentation($koordinator, $submittedActivity->fresh(), $item, [
-                'photos' => [UploadedFile::fake()->image("sub-{$index}.jpg")],
+                'photos' => [
+                    UploadedFile::fake()->image("sub-{$index}-1.jpg"),
+                    UploadedFile::fake()->image("sub-{$index}-2.jpg"),
+                    UploadedFile::fake()->image("sub-{$index}-3.jpg"),
+                ],
                 'videos' => [UploadedFile::fake()->create("sub-{$index}.mp4", 400, 'video/mp4')],
                 'latitude' => '0.50706770',
                 'longitude' => '101.44777930',
@@ -92,7 +96,11 @@ class DashboardTest extends TestCase
         );
         foreach ($pku1->items()->get() as $index => $item) {
             $docService->saveItemDocumentation($koordinator, $revisionActivity->fresh(), $item, [
-                'photos' => [UploadedFile::fake()->image("rev-{$index}.jpg")],
+                'photos' => [
+                    UploadedFile::fake()->image("rev-{$index}-1.jpg"),
+                    UploadedFile::fake()->image("rev-{$index}-2.jpg"),
+                    UploadedFile::fake()->image("rev-{$index}-3.jpg"),
+                ],
                 'videos' => [UploadedFile::fake()->create("rev-{$index}.mp4", 400, 'video/mp4')],
                 'latitude' => '0.50706770',
                 'longitude' => '101.44777930',
@@ -202,7 +210,11 @@ class DashboardTest extends TestCase
         ]);
         $pku1Items = $pku1->items()->get();
         $docService->saveItemDocumentation($koordinator, $act1->fresh(), $pku1Items[0], [
-            'photos' => [UploadedFile::fake()->image('i0.jpg')],
+            'photos' => [
+                UploadedFile::fake()->image('i0-1.jpg'),
+                UploadedFile::fake()->image('i0-2.jpg'),
+                UploadedFile::fake()->image('i0-3.jpg'),
+            ],
             'videos' => [UploadedFile::fake()->create('i0.mp4', 400, 'video/mp4')],
             'latitude' => '0.50706770',
             'longitude' => '101.44777930',
@@ -218,7 +230,11 @@ class DashboardTest extends TestCase
         // 2. Complete remaining items at PKU-01 + upload Berita Acara PDF + submit (not yet ACC) -> 70%
         foreach ([1, 2] as $idx) {
             $docService->saveItemDocumentation($koordinator, $act1->fresh(), $pku1Items[$idx], [
-                'photos' => [UploadedFile::fake()->image("i{$idx}.jpg")],
+                'photos' => [
+                    UploadedFile::fake()->image("i{$idx}-1.jpg"),
+                    UploadedFile::fake()->image("i{$idx}-2.jpg"),
+                    UploadedFile::fake()->image("i{$idx}-3.jpg"),
+                ],
                 'videos' => [UploadedFile::fake()->create("i{$idx}.mp4", 400, 'video/mp4')],
                 'latitude' => '0.50706770',
                 'longitude' => '101.44777930',
@@ -265,7 +281,11 @@ class DashboardTest extends TestCase
         ]);
         foreach ($pku2->items()->get() as $idx => $item) {
             $docService->saveItemDocumentation($koordinator, $act2->fresh(), $item, [
-                'photos' => [UploadedFile::fake()->image("p2-{$idx}.jpg")],
+                'photos' => [
+                    UploadedFile::fake()->image("p2-{$idx}-1.jpg"),
+                    UploadedFile::fake()->image("p2-{$idx}-2.jpg"),
+                    UploadedFile::fake()->image("p2-{$idx}-3.jpg"),
+                ],
                 'videos' => [UploadedFile::fake()->create("p2-{$idx}.mp4", 400, 'video/mp4')],
                 'latitude' => '0.46489120',
                 'longitude' => '101.38495010',

@@ -25,8 +25,12 @@ class AdminEventManagementTest extends TestCase
     public function test_administrator_can_create_event_with_two_distinct_locations_assignments_and_items(): void
     {
         $admin = User::where('email', 'admin@event.test')->firstOrFail();
-        $koordinator1 = User::where('email', 'koordinator@event.test')->firstOrFail();
-        $pengawas1 = User::where('email', 'pengawas@event.test')->firstOrFail();
+
+        $koordinator1 = User::factory()->create(['name' => 'Koordinator 1', 'email' => 'koor1@event.test']);
+        $koordinator1->assignRole('koordinator');
+
+        $pengawas1 = User::factory()->create(['name' => 'Pengawas 1', 'email' => 'pengawas1@event.test']);
+        $pengawas1->assignRole('pengawas');
 
         $koordinator2 = User::factory()->create(['name' => 'Koordinator 2', 'email' => 'koor2@event.test']);
         $koordinator2->assignRole('koordinator');
@@ -66,6 +70,8 @@ class AdminEventManagementTest extends TestCase
             ->set('location_code', 'loc-b')
             ->set('location_name', 'Titik Lokasi B')
             ->set('address', 'Jl. Riau No. 2')
+            ->set('latitude', '0.52000000')
+            ->set('longitude', '101.45000000')
             ->call('saveLocation')
             ->assertHasNoErrors();
 
@@ -75,13 +81,13 @@ class AdminEventManagementTest extends TestCase
         // Assign distinct Coordinator & Supervisor to each location
         Volt::test('admin.events.locations', ['event' => $event])
             ->call('openAssignments', $locA->id)
-            ->set('selectedCoordinatorIds', [(string) $koordinator1->id])
-            ->set('selectedSupervisorIds', [(string) $pengawas1->id])
+            ->set('selectedCoordinatorId', (string) $koordinator1->id)
+            ->set('selectedSupervisorId', (string) $pengawas1->id)
             ->call('saveAssignments')
             ->assertHasNoErrors()
             ->call('openAssignments', $locB->id)
-            ->set('selectedCoordinatorIds', [(string) $koordinator2->id])
-            ->set('selectedSupervisorIds', [(string) $pengawas2->id])
+            ->set('selectedCoordinatorId', (string) $koordinator2->id)
+            ->set('selectedSupervisorId', (string) $pengawas2->id)
             ->call('saveAssignments')
             ->assertHasNoErrors();
 
@@ -109,8 +115,8 @@ class AdminEventManagementTest extends TestCase
         $this->assertTrue($pengawas1->hasAccessToEventLocation($locA, AssignmentRole::Supervisor));
         $this->assertTrue($pengawas2->hasAccessToEventLocation($locB, AssignmentRole::Supervisor));
 
-        $this->assertSame(['A-01'], $locA->items()->pluck('item_code')->all());
-        $this->assertSame(['B-01'], $locB->items()->pluck('item_code')->all());
+        $this->assertSame(['ITM-LOC-A-001'], $locA->items()->pluck('item_code')->all());
+        $this->assertSame(['ITM-LOC-B-001'], $locB->items()->pluck('item_code')->all());
     }
 
     public function test_administrator_can_manage_users_across_six_roles_and_cannot_deactivate_self(): void

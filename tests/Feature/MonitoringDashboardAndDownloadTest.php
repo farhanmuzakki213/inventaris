@@ -87,7 +87,11 @@ class MonitoringDashboardAndDownloadTest extends TestCase
         foreach ($pku1->items()->get() as $index => $item) {
             $docService->saveItemDocumentation($koordinator, $activity->fresh(), $item, [
                 'status_label' => 'Baik',
-                'photos' => [UploadedFile::fake()->image("item-{$index}.jpg")],
+                'photos' => [
+                    UploadedFile::fake()->image("item-{$index}-1.jpg"),
+                    UploadedFile::fake()->image("item-{$index}-2.jpg"),
+                    UploadedFile::fake()->image("item-{$index}-3.jpg"),
+                ],
                 'videos' => [UploadedFile::fake()->create("item-{$index}.mp4", 512, 'video/mp4')],
                 'latitude' => '0.50706770',
                 'longitude' => '101.44777930',
@@ -112,7 +116,7 @@ class MonitoringDashboardAndDownloadTest extends TestCase
             ->assertSee('100%')
             ->assertSee('0%')
             ->assertSee('Detail Kegiatan')
-            ->assertSee('Unduh ZIP Lokasi')
+            ->assertDontSee('Unduh ZIP Lokasi')
             ->assertDontSee('Pembukaan Ujian CAT Sesi Pagi')
             ->set('locationFilter', (string) $pku2->id)
             ->assertSee('0%')
